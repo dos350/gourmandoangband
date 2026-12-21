@@ -21,6 +21,7 @@ option(SUPPORT_SPOIL_FRONTEND "Support for spoiler front end." ${SPOIL_DEFAULT})
 option(SUPPORT_STATS_FRONTEND "Support for statistics front end; requires sqlite3 development library." OFF)
 option(SUPPORT_TEST_FRONTEND "Support for test front end." OFF)
 option(SUPPORT_WINDOWS_FRONTEND "Support for windows front end." OFF)
+option(SUPPORT_XP_COMPAT "With the windows front end, use the classic open file dialog so that Windows XP is supported." OFF)
 option(SUPPORT_BUNDLED_PNG "Use bundled Windows PNG+Zlib (32-bit x86 only)" OFF)
 option(SUPPORT_STATIC_LINKING "Enable static linking where possible" OFF)
 option(SUPPORT_STATS_BACKEND "Enable backend support for statistics and related debugging commands.  Implied by SUPPORT_STATS_FRONTEND." OFF)
@@ -304,8 +305,8 @@ add_library(OurCoreLib OBJECT
         src/ui-store.c
         src/ui-target.c
         src/ui-term.c
-        src/ui-visuals.c
         src/ui-wizard.c
+        src/visuals.c
         src/wiz-debug.c
         src/wiz-spoil.c
         src/wiz-stats.c
@@ -426,6 +427,7 @@ add_executable(OurExecutable
         $<$<BOOL:${SUPPORT_SDL2_FRONTEND}>:src/sdl2/pui-misc.c>
         $<$<BOOL:${SUPPORT_WINDOWS_FRONTEND}>:${OUR_WINDOWS_RC}>
         $<$<BOOL:${SUPPORT_WINDOWS_FRONTEND}>:src/main-win.c>
+        $<$<BOOL:${SUPPORT_WINDOWS_FRONTEND}>:src/win/opendlg.c>
         $<$<BOOL:${SUPPORT_WINDOWS_FRONTEND}>:src/win/readdib.c>
         $<$<BOOL:${SUPPORT_WINDOWS_FRONTEND}>:src/win/readpng.c>
         $<$<BOOL:${SUPPORT_WINDOWS_FRONTEND}>:src/win/scrnshot.c>
@@ -900,6 +902,7 @@ set(ANGBAND_TEST_CASE_SOURCES
     parse/pain.c
     parse/parse.c
     parse/partrap.c
+    parse/pctrap.c
     parse/pit.c
     parse/pprop.c
     parse/proj.c

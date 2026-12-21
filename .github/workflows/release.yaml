@@ -4,6 +4,9 @@ on:
   push:
     branches: [ master ]
 
+permissions:
+  contents: read
+
 env:
     # Used as the name when uploading or downloading the artifact for passing
     # configuration data from the Setup job to those dependent on it.
