@@ -1554,7 +1554,7 @@ static void borg_notice_equipment(void)
 
             /* people with "unlight" can use radius 1 light artifacts */
             if ((item->modifiers[OBJ_MOD_LIGHT] > 0)
-                && (borg.trait[BI_CLASS] == CLASS_NECROMANCER))
+                && player_has(player, PF_UNLIGHT))
                 borg.trait[BI_LIGHT]--;
         }
 
