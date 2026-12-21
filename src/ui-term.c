@@ -299,6 +299,7 @@ char angband_term_name[ANGBAND_TERM_MAX][16] =
 };
 
 uint32_t window_flag[ANGBAND_TERM_MAX];
+bool term_global_clear = false;
 volatile sig_atomic_t terms_disconnecting = 0;
 volatile sig_atomic_t terms_suspending = 0;
 
@@ -438,9 +439,9 @@ static errr term_win_copy(term_win *s, term_win *f, int w, int h)
 
 
 /**
- * Redraw all the terminals.
+ * Clear all the terminals.
  */
-extern errr Term_redraw_all(void)
+extern errr Term_clear_all(void)
 {
 	term *old = Term;
 	errr combined = 0;
@@ -450,13 +451,70 @@ extern errr Term_redraw_all(void)
 		errr one_result;
 
 		if (!angband_term[j]) continue;
-		(void) Term_activate(angband_term[j]);
-		one_result = Term_redraw();
+		(void)Term_activate(angband_term[j]);
+		one_result = Term_clear();
 		if (!one_result) {
 			combined = one_result;
 		}
 	}
-	(void) Term_activate(old);
+	(void)Term_activate(old);
+
+	return combined;
+}
+
+/**
+ * Make requested changes on all terminals.
+ */
+extern errr Term_fresh_all(void)
+{
+	term *old = Term;
+	errr combined = 0;
+	int j;
+
+	for (j = 0; j < ANGBAND_TERM_MAX; j++) {
+		errr one_result;
+
+		if (!angband_term[j]) continue;
+		(void)Term_activate(angband_term[j]);
+		one_result = Term_fresh();
+		if (!one_result) {
+			combined = one_result;
+		}
+	}
+	(void)Term_activate(old);
+
+	return combined;
+}
+
+/**
+ * Redraw all the terminals.
+ *
+ * Checks term_global_clear to avoid extra clearing operations for the front
+ * ends where it is true.
+ */
+extern errr Term_redraw_all(void)
+{
+	term *old = Term;
+	errr combined = 0;
+	bool first = true;
+	int j;
+
+	for (j = 0; j < ANGBAND_TERM_MAX; j++) {
+		errr one_result;
+
+		if (!angband_term[j]) continue;
+		(void)Term_activate(angband_term[j]);
+		Term->total_erase = true;
+		if (!term_global_clear || first) {
+			Term->xtra_clear = true;
+			first = false;
+		}
+		one_result = Term_fresh();
+		if (!one_result) {
+			combined = one_result;
+		}
+	}
+	(void)Term_activate(old);
 
 	return combined;
 }
@@ -1748,12 +1806,15 @@ errr Term_fresh(void)
 	if (!Term->text_hook) Term->text_hook = Term_text_hack;
 	if (!Term->pict_hook) Term->pict_hook = Term_pict_hack;
 
-
-	/* Handle "total erase" */
-	if (Term->total_erase) {
+	if (Term->xtra_clear) {
 		/* Physically erase the entire window */
 		Term_xtra(TERM_XTRA_CLEAR, 0);
 
+		/* Forget */
+		Term->xtra_clear = false;
+	}
+
+	if (Term->total_erase) {
 		/* Clear all "cursor" data */
 		old->cv = old->cu = false;
 		old->cx = old->cy = 0;
@@ -1801,30 +1862,52 @@ errr Term_fresh(void)
 		         * position will be redrawn along with any other
 			 * changes.
 			 */
-			int mty = MAX(old->cy,
+			int uty = MAX(old->cy,
 				MIN(old->cy + old->cny - 1, h - 1));
-			int mtx = MAX(old->cx,
+			int utx = MAX(old->cx,
 				MIN(old->cx + old->cnx - 1, w - 1));
 			int ty;
 
-			for (ty = old->cy; ty <= mty; ++ty) {
+			if (Term->dblh_hook && old->cny == tile_height
+					&& old->cy < h - tile_height) {
+				/*
+				 * If the new contents at the next row from
+				 * where the cursor was is a double height
+				 * tile, fake a change there as well so the
+				 * top of that double height tile will be
+				 * rendered into where the cursor was.
+				 */
+				int newfg_dbl = (Term->dblh_hook)(
+					scr->a[old->cy + tile_height][old->cx],
+					scr->c[old->cy + tile_height][old->cx]);
+				int newbg_dbl = (Term->dblh_hook)(
+					scr->ta[old->cy + tile_height][old->cx],
+					scr->tc[old->cy + tile_height][old->cx]);
+
+				if (newfg_dbl || newbg_dbl) {
+					uty = MIN(uty + 2 * tile_height - 1,
+						h - 1);
+				}
+			}
+
+			for (ty = old->cy; ty <= uty; ++ty) {
 				int tx;
 
-				for (tx = old->cx; tx <= mtx; ++tx) {
+				for (tx = old->cx; tx <= utx; ++tx) {
 					old->c[ty][tx] = ~scr->c[ty][tx];
 				}
 				if (Term->x1[ty] > old->cx) {
 					Term->x1[ty] = old->cx;
 				}
-				if (Term->x2[ty] < mtx) {
-					Term->x2[ty] = mtx;
+				if (Term->x2[ty] < utx) {
+					Term->x2[ty] = utx;
 				}
 			}
 			if (y1 > old->cy) {
-			    y1 = old->cy;
+				y1 = old->cy;
 			}
-			if (y2 < mty) {
-			    y2 = mty;
+			if (y2 < uty) {
+				y2 = uty;
 			}
 		}
 	} else {
@@ -2324,9 +2407,7 @@ errr Term_erase(int x, int y, int n)
 
 
 /**
- * Clear the entire window, and move to the top left corner
- *
- * Note the use of the special "total_erase" code
+ * Clear the terminal's contents, and move to the top left corner
  */
 errr Term_clear(void)
 {
@@ -2366,9 +2447,6 @@ errr Term_clear(void)
 	Term->y1 = 0;
 	Term->y2 = h - 1;
 
-	/* Force "total erase" */
-	Term->total_erase = true;
-
 	/* Success */
 	return (0);
 }
@@ -2382,14 +2460,12 @@ errr Term_clear(void)
  */
 errr Term_redraw(void)
 {
-	/* Force "total erase" */
+	/* Force all the contents to be sent and a clear by the front end. */
 	Term->total_erase = true;
+	Term->xtra_clear = true;
 
 	/* Refresh */
-	Term_fresh();
-
-	/* Success */
-	return (0);
+	return Term_fresh();
 }
 
 

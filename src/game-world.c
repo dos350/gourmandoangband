@@ -350,7 +350,7 @@ static void decrease_timeouts(void)
 		if (curse) {
 			int j;
 			for (j = 0; j < z_info->curse_max; j++) {
-				if (curse[j].power) {
+				if (curse[j].power && curse[j].timeout > 0) {
 					curse[j].timeout--;
 					if (!curse[j].timeout) {
 						struct curse *c = &curses[j];
@@ -746,6 +746,11 @@ void process_world(struct chunk *c)
 
 			/* Determine the level */
 			if (target_depth > player->depth) {
+				/*
+				 * Flush the command queue to avoid losing an
+				 * action on the new level.
+				 */
+				cmdq_flush();
 				msgt(MSG_TPLEVEL, "The floor opens beneath you!");
 				dungeon_change_level(player, target_depth);
 			} else {
@@ -897,10 +902,6 @@ void process_player(void)
 		if (cmd_get_nrepeats() > 0) {
 			event_signal(EVENT_COMMAND_REPEAT);
 		} else {
-			/* Check monster recall */
-			if (player->upkeep->monster_race)
-				player->upkeep->redraw |= (PR_MONSTER);
-
 			/* Place cursor on player/target */
 			event_signal(EVENT_REFRESH);
 		}

@@ -537,8 +537,8 @@ bool borg_backup_swap(int p)
     int swap;
 
     int32_t b_p  = 0L;
-    int32_t b_p1 = 0L;
-    int32_t b_p2 = 0L;
+    int32_t b_p1 = 9999L;
+    int32_t b_p2 = 9999L;
 
     int i;
 
@@ -559,9 +559,6 @@ bool borg_backup_swap(int p)
     if (borg.antibounce_count > 300)
         return false;
 
-    /* make sure we have an appropriate swap */
-    if (!armour_swap && !weapon_swap)
-        return false;
 
     if (armour_swap) {
         /* Save our normal condition */
@@ -624,7 +621,7 @@ bool borg_backup_swap(int p)
         if (fix)
             borg_notice(true);
 
-        /*  skip random artifact not star id'd  */
+        /*  skip random artifact not fully id'd  */
         if (OPT(player, birth_randarts) && item->art_idx && !item->ident)
             b_p1 = 9999;
 
@@ -700,7 +697,7 @@ bool borg_backup_swap(int p)
     }
 
     /* Pass on the swap which yields the best result */
-    if (b_p1 <= b_p2) {
+    if (b_p2 <= b_p1) {
         b_p  = b_p2;
         swap = weapon_swap - 1;
     } else {
@@ -718,6 +715,10 @@ bool borg_backup_swap(int p)
         /* Wear it */
         borg_keypress('w');
         borg_keypress(all_letters_nohjkl[swap]);
+
+        /* for rings make sure you pick left (loose) ring */
+        if (borg_items[swap].tval == TV_RING)
+            borg_keypress(all_letters_nohjkl[INVEN_LEFT - INVEN_WIELD]);
 
         /* Did something */
         return true;
