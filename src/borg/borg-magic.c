@@ -344,6 +344,182 @@ bool borg_spell_legal(const enum borg_spells spell)
     return borg_spell_entry_legal(borg_get_spell_number(spell));
 }
 
+static bool borg_spell_entry_okay(int spell_num);
+
+/*
+ * Choose the smallest live healing action that covers the missing HP.
+ */
+enum borg_spells borg_choose_healing_spell(int missing_hp, int allow_fail)
+{
+    static const enum borg_spells healing_spells[] = {
+        MINOR_HEALING,
+        CURE_SERIOUS_WOUNDS,
+        CURE_CRITICAL_WOUNDS,
+        CURE_MORTAL_WOUNDS,
+        HEALING
+    };
+
+    enum borg_spells fallback = NO_SPELL;
+    int fallback_healing = 0;
+
+    if (missing_hp <= 0)
+        return NO_SPELL;
+
+    for (size_t i = 0; i < N_ELEMENTS(healing_spells); i++) {
+        enum borg_spells spell = healing_spells[i];
+        int spell_num = borg_get_spell_number(spell);
+
+        if (spell_num < 0 || !borg_spell_okay_fail(spell, allow_fail))
+            continue;
+
+        const struct class_spell *cspell = spell_by_index(player, spell_num);
+        const struct effect *eff = cspell->effect;
+        int healing = 0;
+
+        while (eff != NULL) {
+            if (eff->index == EF_HEAL_HP && eff->dice) {
+                healing = dice_evaluate(
+                    eff->dice, player->lev, AVERAGE, NULL);
+                break;
+            }
+            eff = eff->next;
+        }
+
+        if (healing <= 0)
+            continue;
+
+        if (healing >= missing_hp)
+            return spell;
+
+        if (healing > fallback_healing) {
+            fallback = spell;
+            fallback_healing = healing;
+        }
+    }
+
+    return fallback;
+}
+
+/*
+ * Choose the exact live spell entry that best covers the missing HP.
+ */
+int borg_choose_healing_spell_entry(int missing_hp, int allow_fail)
+{
+    int target = -1;
+    int target_healing = 0;
+
+    if (missing_hp <= 0)
+        return -1;
+
+    for (int spell_num = 0;
+         spell_num < player->class->magic.total_spells;
+         spell_num++) {
+        const struct class_spell *cspell = spell_by_index(player, spell_num);
+        const struct effect *eff;
+        int healing = 0;
+
+        if (cspell == NULL
+            || !borg_spell_entry_okay(spell_num)
+            || spell_chance(spell_num) > allow_fail)
+            continue;
+
+        eff = cspell->effect;
+        while (eff != NULL) {
+            if (eff->index == EF_HEAL_HP && eff->dice) {
+                healing = dice_evaluate(
+                    eff->dice, player->lev, AVERAGE, NULL);
+                break;
+            }
+            eff = eff->next;
+        }
+
+        if (healing <= 0)
+            continue;
+
+        if (target < 0) {
+            target = spell_num;
+            target_healing = healing;
+        } else if (target_healing < missing_hp) {
+            if (healing >= missing_hp) {
+                if (target_healing < missing_hp) {
+                    target = spell_num;
+                    target_healing = healing;
+                }
+            } else if (healing > target_healing) {
+                target = spell_num;
+                target_healing = healing;
+            }
+        } else if (healing >= missing_hp && healing < target_healing) {
+            target = spell_num;
+            target_healing = healing;
+        }
+    }
+
+    return target;
+}
+
+/*
+ * Choose an exact live teleport spell entry.  Short-range teleports are
+ * selected for phase-only use; otherwise the largest range/effect and lowest
+ * mana cost are preferred.
+ */
+int borg_choose_teleport_spell_entry(int allow_fail, bool phase_only)
+{
+    int target = -1;
+    int target_range = -1;
+    int target_power = 999;
+
+    for (int spell_num = 0;
+         spell_num < player->class->magic.total_spells;
+         spell_num++) {
+        const struct class_spell *cspell = spell_by_index(player, spell_num);
+        const struct effect *eff;
+        int range = 0;
+
+        if (cspell == NULL
+            || no_light(player)
+            || borg.trait[BI_ISBLIND]
+            || borg.trait[BI_ISCONFUSED]
+            || !borg_spell_entry_legal(spell_num)
+            || borg_magics[spell_num].power > borg.trait[BI_CURSP]
+            || spell_chance(spell_num) > allow_fail)
+            continue;
+
+        eff = cspell->effect;
+        while (eff != NULL) {
+            if (eff->index == EF_TELEPORT && eff->dice) {
+                range = dice_evaluate(
+                    eff->dice, player->lev, AVERAGE, NULL);
+                break;
+            }
+            eff = eff->next;
+        }
+
+        if (range <= 0)
+            continue;
+
+        if (phase_only) {
+            if (range > 10)
+                continue;
+            if (target < 0 || cspell->smana < target_power
+                || (cspell->smana == target_power && range > target_range)) {
+                target = spell_num;
+                target_range = range;
+                target_power = cspell->smana;
+            }
+        } else if (target < 0
+                   || range > target_range
+                   || (range == target_range
+                       && cspell->smana < target_power)) {
+            target = spell_num;
+            target_range = range;
+            target_power = cspell->smana;
+        }
+    }
+
+    return target;
+}
+
 /*
  * check a spell for a given effect
  */
@@ -371,22 +547,14 @@ static bool borg_spell_has_effect(int spell_num, uint16_t effect)
  */
 int borg_get_mana_reserve(void)
 {
-    static const enum borg_spells escape_spells[] = {
-        TELEPORT_SELF, PORTAL, PHASE_DOOR
-    };
-
     /* Low-level spellcasters should not reserve mana yet. */
     if (borg.trait[BI_CLEVEL] < 35)
         return 0;
 
     /* Reserve the live cost of the best available teleport escape. */
-    for (size_t i = 0; i < N_ELEMENTS(escape_spells); i++) {
-        int spell_num = borg_get_spell_number(escape_spells[i]);
-
-        if (borg_spell_entry_legal(spell_num)
-            && borg_spell_has_effect(spell_num, EF_TELEPORT))
-            return borg_magics[spell_num].power;
-    }
+    int spell_num = borg_choose_teleport_spell_entry(50, false);
+    if (spell_num >= 0)
+        return borg_magics[spell_num].power;
 
     return 0;
 }
@@ -654,7 +822,9 @@ void borg_cheat_spells(void)
     if (!borg_can_cast())
         return;
 
-    /* XXX XXX XXX Dark */
+    /* Spellbook commands are unavailable in darkness. */
+    if (no_light(player))
+        return;
 
     for (int book_idx = 0; book_idx < 8; book_idx++)         {
         /* Look for the book */
@@ -889,6 +1059,42 @@ static bool borg_find_spell_effect_rating(const struct class_spell *spell,
         return true;
     }
 
+    if (borg_class_spell_has_effect(spell, EF_HEAL_HP, -1)) {
+        const struct effect *eff = spell->effect;
+        int healing = 0;
+
+        while (eff != NULL) {
+            if (eff->index == EF_HEAL_HP && eff->dice) {
+                healing = dice_evaluate(
+                    eff->dice, player->lev, AVERAGE, NULL);
+                break;
+            }
+            eff = eff->next;
+        }
+
+        if (healing > 0
+            && !borg_class_spell_has_effect(spell, EF_TIMED_INC, TMD_HERO)
+            && !borg_class_spell_has_effect(spell, EF_TIMED_INC, TMD_SHERO)) {
+            if (healing >= 100) {
+                *rating = 95;
+                *spell_enum = HEALING;
+            } else if (healing >= 45) {
+                *rating = 85;
+                *spell_enum = CURE_MORTAL_WOUNDS;
+            } else if (healing >= 27) {
+                *rating = 75;
+                *spell_enum = CURE_CRITICAL_WOUNDS;
+            } else if (healing >= 20) {
+                *rating = 65;
+                *spell_enum = CURE_SERIOUS_WOUNDS;
+            } else {
+                *rating = 65;
+                *spell_enum = MINOR_HEALING;
+            }
+            return true;
+        }
+    }
+
     if (borg_class_spell_has_effect(spell, EF_RESTORE_STAT, STAT_STR)
         && borg_class_spell_has_effect(spell, EF_RESTORE_STAT, STAT_INT)
         && borg_class_spell_has_effect(spell, EF_RESTORE_STAT, STAT_WIS)
@@ -958,6 +1164,22 @@ static void borg_init_spell(borg_magic *spells, int spell_num)
     spell->times        = 0;
     spell->probe_fail_rate = 100;
     spell->book         = cspell->bidx;
+    spell->target       = BORG_SPELL_TARGET_NONE;
+
+    if (spell_needs_aim(spell_num))
+        spell->target = BORG_SPELL_TARGET_AIM;
+    else if (borg_class_spell_has_effect(cspell, EF_IDENTIFY, -1))
+        spell->target = BORG_SPELL_TARGET_IDENTIFY;
+    else if (borg_class_spell_has_effect(cspell, EF_RECHARGE, -1))
+        spell->target = BORG_SPELL_TARGET_RECHARGE;
+    else if (borg_class_spell_has_effect(cspell, EF_BRAND_AMMO, -1))
+        spell->target = BORG_SPELL_TARGET_BRAND_AMMO;
+    else if (borg_class_spell_has_effect(cspell, EF_ENCHANT, ENCH_TOAC))
+        spell->target = BORG_SPELL_TARGET_ENCHANT_ARMOUR;
+    else if (borg_class_spell_has_effect(cspell, EF_ENCHANT, -1))
+        spell->target = BORG_SPELL_TARGET_ENCHANT_WEAPON;
+    else if (borg_class_spell_has_effect(cspell, EF_BANISH, -1))
+        spell->target = BORG_SPELL_TARGET_MONSTER_TYPE;
 }
 
 /*

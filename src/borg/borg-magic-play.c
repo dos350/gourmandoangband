@@ -22,6 +22,7 @@
 #ifdef ALLOW_BORG
 
 #include "../effects.h"
+#include "../effect-handler.h"
 #include "../player-spell.h"
 #include "../ui-menu.h"
 
@@ -29,14 +30,122 @@
 #include "borg-cave-view.h"
 #include "borg-cave.h"
 #include "borg-io.h"
+#include "borg-item-id.h"
+#include "borg-item-enchant.h"
+#include "borg-item-use.h"
 #include "borg-magic.h"
 #include "borg-trait.h"
+
+static int borg_identify_target(void)
+{
+    int target = -1;
+
+    for (int i = 0; i < QUIVER_END; i++) {
+        borg_item *item = &borg_items[i];
+
+        if (!item->iqty || !borg_item_note_needs_id(item))
+            continue;
+
+        if (target < 0 || item->value > borg_items[target].value)
+            target = i;
+    }
+
+    return target;
+}
+
+static int borg_brand_ammo_target(void)
+{
+    int target = -1;
+
+    for (int i = QUIVER_START; i < QUIVER_END; i++) {
+        borg_item *item = &borg_items[i];
+
+        if (item->iqty >= 20 && item->ident
+            && item->tval == borg.trait[BI_AMMO_TVAL]
+            && item->ego_idx == 0 && item->art_idx == 0) {
+            if (target < 0 || item->to_h > borg_items[target].to_h)
+                target = i;
+        }
+    }
+
+    return target;
+}
+
+static bool borg_is_armor(const borg_item *item)
+{
+    return item->iqty && item->ident && !item->cursed
+        && (item->tval == TV_BOOTS || item->tval == TV_GLOVES
+            || item->tval == TV_CLOAK || item->tval == TV_CROWN
+            || item->tval == TV_HELM || item->tval == TV_SHIELD
+            || item->tval == TV_SOFT_ARMOR
+            || item->tval == TV_HARD_ARMOR
+            || item->tval == TV_DRAG_ARMOR);
+}
+
+static bool borg_is_weapon(const borg_item *item)
+{
+    return item->iqty && item->ident && !item->cursed
+        && !item->art_idx && !item->ego_idx
+        && (item->tval == TV_BOW || item->tval == TV_DIGGING
+            || item->tval == TV_HAFTED || item->tval == TV_POLEARM
+            || item->tval == TV_SWORD);
+}
+
+static int borg_enchant_target(int spell_num)
+{
+    const struct class_spell *cspell = spell_by_index(player, spell_num);
+    bool armor = false;
+    const struct effect *eff = cspell->effect;
+
+    while (eff != NULL) {
+        if (eff->index == EF_ENCHANT && eff->subtype == ENCH_TOAC) {
+            armor = true;
+            break;
+        }
+        eff = eff->next;
+    }
+
+    if (armor) {
+        for (int i = 0; i < QUIVER_START; i++) {
+            if (borg_is_armor(&borg_items[i]))
+                return i;
+        }
+    } else {
+        for (int i = 0; i < INVEN_WIELD; i++) {
+            if (borg_is_weapon(&borg_items[i]))
+                return i;
+        }
+
+        if (borg_is_weapon(&borg_items[INVEN_WIELD]))
+            return INVEN_WIELD;
+
+        for (int i = QUIVER_START; i < QUIVER_END; i++) {
+            borg_item *item = &borg_items[i];
+            if (item->iqty >= 5 && item->ident
+                && item->tval == borg.trait[BI_AMMO_TVAL]
+                && item->ego_idx == 0 && item->art_idx == 0)
+                return i;
+        }
+    }
+
+    return -1;
+}
+
+static bool borg_probe_enchant(int spell_num)
+{
+    return borg_enchant_target(spell_num) >= 0;
+}
+
+static bool borg_probe_brand_ammo(void)
+{
+    return borg_brand_ammo_target() >= 0;
+}
 
 /* Check if a spell can be cast just to test it */
 static bool borg_can_play_spell(borg_magic *as, int spell_num)
 {
     /* The probe does not select targets for aimed spells. */
-    if (spell_needs_aim(spell_num) || as->effect_index == EF_RANDOM
+    if (as->target == BORG_SPELL_TARGET_AIM || as->effect_index == EF_RANDOM
         || as->effect_index == EF_TELEPORT_TO)
         return false;
 
@@ -70,14 +179,15 @@ static bool borg_can_play_spell(borg_magic *as, int spell_num)
         return false; // !FIX !TODO check for a bolt
     if (as->effect_index == EF_CREATE_ARROWS)
         return false; // !FIX !TODO check for a staff
-    if (as->effect_index == EF_BRAND_AMMO)
-        return false; // !FIX !TODO check for ammo
-    if (as->effect_index == EF_ENCHANT)
-        return false; // !FIX !TODO check something to enchant
-    if (as->effect_index == EF_IDENTIFY)
-        return false; // !FIX !TODO check something to identify
-    if (as->effect_index == EF_RECHARGE)
-        return false; // !FIX !TODO check for a wand or rod or staff
+    if (as->target == BORG_SPELL_TARGET_BRAND_AMMO)
+        return borg_probe_brand_ammo();
+    if (as->target == BORG_SPELL_TARGET_ENCHANT_ARMOUR
+        || as->target == BORG_SPELL_TARGET_ENCHANT_WEAPON)
+        return borg_probe_enchant(spell_num);
+    if (as->target == BORG_SPELL_TARGET_IDENTIFY)
+        return borg_identify_target() >= 0;
+    if (as->target == BORG_SPELL_TARGET_RECHARGE)
+        return borg_recharge_target() >= 0;
     return true;
 }
 
@@ -90,8 +200,7 @@ bool borg_play_magic(bool bored)
     int spell_num, b_spell_num = -1;
 
     /* Must use magic or prayers */
-    /* !FIX !TODO add to borg struct and check that */
-    if (!player->class->magic.total_spells)
+    if (!borg_can_cast())
         return false;
 
     /* Blind/confused */
@@ -217,9 +326,68 @@ bool borg_play_magic(bool bored)
             as->probe_fail_rate = fail_rate;
 
             /* Allow spells that require selection of a monster type */
-            if (as->effect_index == EF_BANISH) {
+            if (as->target == BORG_SPELL_TARGET_MONSTER_TYPE) {
                 /* Target Maggot */
                 borg_keypress('h');
+            } else if (as->target == BORG_SPELL_TARGET_IDENTIFY) {
+                int target = borg_identify_target();
+
+                if (target >= 0) {
+                    borg_item *item = &borg_items[target];
+
+                    borg_note(format("# Identifying %s.", item->desc));
+                    if (target >= INVEN_WIELD && target < QUIVER_START) {
+                        borg_keypress('/');
+                        borg_keypress(
+                            all_letters_nohjkl[target - INVEN_WIELD]);
+                    } else if (target >= QUIVER_START) {
+                        borg_keypress('|');
+                        borg_keypress(I2D(target - QUIVER_START));
+                    } else {
+                        borg_keypress(all_letters_nohjkl[target]);
+                    }
+                }
+            } else if (as->target == BORG_SPELL_TARGET_RECHARGE) {
+                int target = borg_recharge_target();
+
+                if (target >= 0) {
+                    borg_item *item = &borg_items[target];
+
+                    borg_note(format("Recharging %s with current charge of %d",
+                        item->desc, item->pval));
+                    borg_keypress(all_letters_nohjkl[target]);
+                }
+            } else if (as->target == BORG_SPELL_TARGET_BRAND_AMMO) {
+                int target = borg_brand_ammo_target();
+
+                if (target >= 0) {
+                    borg_keypress('|');
+                    borg_keypress(I2D(target - QUIVER_START));
+                }
+            } else if (as->target == BORG_SPELL_TARGET_ENCHANT_ARMOUR
+                || as->target == BORG_SPELL_TARGET_ENCHANT_WEAPON) {
+                int target = borg_enchant_target(spell_num);
+
+                if (target >= 0) {
+                    const struct class_spell *cspell
+                        = spell_by_index(player, spell_num);
+                    bool armor = false;
+                    const struct effect *eff = cspell->effect;
+
+                    while (eff != NULL) {
+                        if (eff->index == EF_ENCHANT
+                            && eff->subtype == ENCH_TOAC) {
+                            armor = true;
+                            break;
+                        }
+                        eff = eff->next;
+                    }
+
+                    if (armor)
+                        borg_pick_armor(target);
+                    else
+                        borg_pick_weapon(target);
+                }
             }
 
             /* Success */

@@ -29,6 +29,8 @@
  * Enchant things
  */
 extern bool borg_enchanting(void);
+extern void borg_pick_armor(int i);
+extern void borg_pick_weapon(int i);
 
 #endif
 #endif

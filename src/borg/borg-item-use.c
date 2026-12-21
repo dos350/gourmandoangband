@@ -342,10 +342,9 @@ bool borg_eat_food_any(void)
         if (item->tval != TV_FOOD && item->tval != TV_MUSHROOM)
             continue;
 
-        /* Mushrooms must provide nourishment. */
+        /* SET_TO nourishment can lower the food level (e.g. Purging). */
         if (item->tval == TV_MUSHROOM
             && !borg_obj_has_effect(item->kind, EF_NOURISH, 0)
-            && !borg_obj_has_effect(item->kind, EF_NOURISH, 2)
             && !borg_obj_has_effect(item->kind, EF_NOURISH, 3))
             continue;
 
@@ -375,7 +374,6 @@ bool borg_eat_food_any(void)
 
         if (item->tval == TV_MUSHROOM
             && !borg_obj_has_effect(item->kind, EF_NOURISH, 0)
-            && !borg_obj_has_effect(item->kind, EF_NOURISH, 2)
             && !borg_obj_has_effect(item->kind, EF_NOURISH, 3))
             continue;
 
@@ -1197,20 +1195,13 @@ bool borg_use_things(void)
 }
 
 /*
- * Recharge things
- *
- * XXX XXX XXX Prioritize available items
+ * Recharge the most valuable eligible device, preferring the one with fewer
+ * charges when values are equal.
  */
-bool borg_recharging(void)
+int borg_recharge_target(void)
 {
-    int  i      = -1;
-    bool charge = false;
-
-    /* Forbid blind/confused */
-    if (borg.trait[BI_ISBLIND] || borg.trait[BI_ISCONFUSED])
-        return false;
-
-    /* XXX XXX XXX Dark */
+    int  i, target = -1;
+    bool charge;
 
     /* Look for an item to recharge */
     for (i = 0; i < z_info->pack_size; i++) {
@@ -1255,29 +1246,48 @@ bool borg_recharging(void)
                 charge = false;
         }
 
-        /* get the next item if we are not to charge this one */
         if (!charge)
             continue;
 
-        /* Attempt to recharge */
-        if (borg_read_scroll(sv_scroll_recharging)
-            || borg_spell_fail(RECHARGING, 96)
-            || borg_activate_item(act_recharge)) {
-            /* Message */
-            borg_note(format("Recharging %s with current charge of %d",
-                item->desc, item->pval));
-
-            /* Recharge the item */
-            borg_keypress(all_letters_nohjkl[i]);
-
-            /* Success */
-            return true;
-        } else
-            /* if we fail once, no need to try again. */
-            break;
+        if (target < 0 || item->value > borg_items[target].value
+            || (item->value == borg_items[target].value
+                && item->pval < borg_items[target].pval))
+            target = i;
     }
 
-    /* Nope */
+    if (target < 0)
+        return -1;
+
+    return target;
+}
+
+bool borg_recharging(void)
+{
+    int target;
+
+    /* Forbid blind/confused */
+    if (borg.trait[BI_ISBLIND] || borg.trait[BI_ISCONFUSED])
+        return false;
+
+    target = borg_recharge_target();
+    if (target < 0)
+        return false;
+
+    /* Attempt to recharge */
+    if (borg_read_scroll(sv_scroll_recharging)
+        || (!no_light(player) && borg_spell_fail(RECHARGING, 96))
+        || borg_activate_item(act_recharge)) {
+        borg_item *item = &borg_items[target];
+
+        borg_note(format("Recharging %s with current charge of %d",
+            item->desc, item->pval));
+
+        /* Recharge the item */
+        borg_keypress(all_letters_nohjkl[target]);
+
+        return true;
+    }
+
     return false;
 }
 

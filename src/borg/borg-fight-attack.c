@@ -2098,7 +2098,7 @@ int borg_attack_aux_launch(void)
 
     /* No firing while blind, confused, or hallucinating */
     if (borg.trait[BI_ISBLIND] || borg.trait[BI_ISCONFUSED]
-        || borg.trait[BI_ISIMAGE])
+        || borg.trait[BI_ISIMAGE] || no_light(player))
         return 0;
 
     /* Scan the quiver */
@@ -2364,7 +2364,7 @@ static int borg_attack_aux_object(void)
 
     /* No firing while blind, confused, or hallucinating */
     if (borg.trait[BI_ISBLIND] || borg.trait[BI_ISCONFUSED]
-        || borg.trait[BI_ISIMAGE])
+        || borg.trait[BI_ISIMAGE] || no_light(player))
         return 0;
 
     /* Choose optimal location */
@@ -2406,7 +2406,7 @@ int borg_attack_aux_spell_bolt(const enum borg_spells spell, int rad, int dam,
 
     /* No firing while blind, confused, or hallucinating */
     if (borg.trait[BI_ISBLIND] || borg.trait[BI_ISCONFUSED]
-        || borg.trait[BI_ISIMAGE])
+        || borg.trait[BI_ISIMAGE] || no_light(player))
         return 0;
 
     /* Paranoia */
@@ -2516,7 +2516,7 @@ static int borg_attack_aux_spell_bolt_reserve(
 
     /* No firing while blind, confused, or hallucinating */
     if (borg.trait[BI_ISBLIND] || borg.trait[BI_ISCONFUSED]
-        || borg.trait[BI_ISIMAGE])
+        || borg.trait[BI_ISIMAGE] || no_light(player))
         return 0;
 
     /* Not if low on food */
@@ -2630,7 +2630,7 @@ static int borg_attack_aux_spell_dispel(
 
     /* No firing while blind, confused, or hallucinating */
     if (borg.trait[BI_ISBLIND] || borg.trait[BI_ISCONFUSED]
-        || borg.trait[BI_ISIMAGE])
+        || borg.trait[BI_ISIMAGE] || no_light(player))
         return 0;
 
     /* Not if low on food */
@@ -2695,7 +2695,7 @@ static int borg_attack_aux_staff_dispel(int sval, int rad, int dam, int typ)
 
     /* No firing while blind, confused, or hallucinating */
     if (borg.trait[BI_ISBLIND] || borg.trait[BI_ISCONFUSED]
-        || borg.trait[BI_ISIMAGE])
+        || borg.trait[BI_ISIMAGE] || no_light(player))
         return 0;
 
     /* Paranoia */
@@ -2730,9 +2730,9 @@ static int borg_attack_aux_rod_bolt(int sval, int rad, int dam, int typ)
 {
     int b_n;
 
-    /* No firing while blind, confused, or hallucinating */
+    /* No aimed attacks without a visible target. */
     if (borg.trait[BI_ISBLIND] || borg.trait[BI_ISCONFUSED]
-        || borg.trait[BI_ISIMAGE])
+        || borg.trait[BI_ISIMAGE] || no_light(player))
         return 0;
 
     /* Paranoia */
@@ -2777,9 +2777,9 @@ static int borg_attack_aux_wand_bolt(
 
     int b_n;
 
-    /* No firing while blind, confused, or hallucinating */
+    /* No aimed attacks without a visible target. */
     if (borg.trait[BI_ISBLIND] || borg.trait[BI_ISCONFUSED]
-        || borg.trait[BI_ISIMAGE])
+        || borg.trait[BI_ISIMAGE] || no_light(player))
         return 0;
 
     /* Dont use wands in town, charges are too spendy */
@@ -2863,9 +2863,9 @@ static int borg_attack_aux_wand_bolt_unknown(int dam, int typ)
     int b_i = -1;
     int b_n;
 
-    /* No firing while blind, confused, or hallucinating */
+    /* No aimed attacks without a visible target. */
     if (borg.trait[BI_ISBLIND] || borg.trait[BI_ISCONFUSED]
-        || borg.trait[BI_ISIMAGE])
+        || borg.trait[BI_ISIMAGE] || no_light(player))
         return 0;
 
     /* Paranoia */
@@ -2931,9 +2931,9 @@ static int borg_attack_aux_rod_bolt_unknown(int dam, int typ)
     int b_i = -1;
     int b_n;
 
-    /* No firing while blind, confused, or hallucinating */
+    /* No aimed attacks without a visible target. */
     if (borg.trait[BI_ISBLIND] || borg.trait[BI_ISCONFUSED]
-        || borg.trait[BI_ISIMAGE])
+        || borg.trait[BI_ISIMAGE] || no_light(player))
         return 0;
 
     /* Paranoia */
@@ -3002,9 +3002,9 @@ static int borg_attack_aux_activation(
 {
     int b_n;
 
-    /* No firing while blind, confused, or hallucinating */
+    /* No aimed attacks without a visible target. */
     if (borg.trait[BI_ISBLIND] || borg.trait[BI_ISCONFUSED]
-        || borg.trait[BI_ISIMAGE])
+        || borg.trait[BI_ISIMAGE] || (aim && no_light(player)))
         return 0;
 
     /* Paranoia */
@@ -3048,9 +3048,9 @@ static int borg_attack_aux_ring(int ring_name, int rad, int dam, int typ)
 {
     int b_n;
 
-    /* No firing while blind, confused, or hallucinating */
+    /* No aimed attacks without a visible target. */
     if (borg.trait[BI_ISBLIND] || borg.trait[BI_ISCONFUSED]
-        || borg.trait[BI_ISIMAGE])
+        || borg.trait[BI_ISIMAGE] || no_light(player))
         return 0;
 
     /* Paranoia */
@@ -3089,9 +3089,9 @@ static int borg_attack_aux_dragon(
 {
     int b_n;
 
-    /* No firing while blind, confused, or hallucinating */
+    /* No aimed attacks without a visible target. */
     if (borg.trait[BI_ISBLIND] || borg.trait[BI_ISCONFUSED]
-        || borg.trait[BI_ISIMAGE])
+        || borg.trait[BI_ISIMAGE] || no_light(player))
         return 0;
 
     /* Paranoia */

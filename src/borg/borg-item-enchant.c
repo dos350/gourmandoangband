@@ -36,7 +36,7 @@
 /*
  * select the given armor
  */
-static void borg_pick_armor(int i)
+void borg_pick_armor(int i)
 {
     /* Choose from equipment */
     if (i >= INVEN_WIELD) {
@@ -70,7 +70,7 @@ static void borg_pick_armor(int i)
 }
 
 /* select the given weapon */
-static void borg_pick_weapon(int i)
+void borg_pick_weapon(int i)
 {
     /* Choose from equipment */
     if (i < INVEN_WIELD) {

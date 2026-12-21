@@ -350,6 +350,18 @@ static bool borg_heal(int danger)
             && !borg.trait[BI_ISPOISONED] && !borg.trait[BI_ISCUT]))
         return false;
 
+    /* Prefer the smallest live healing spell that covers the current wounds.
+     * This preserves the combat thresholds while avoiding fixed enum aliases
+     * that may not represent this class's live spell record.
+     */
+    int live_healing_entry = borg_choose_healing_spell_entry(hp_down, allow_fail);
+    if (live_healing_entry >= 0) {
+        if (borg_spell_by_index(live_healing_entry)) {
+            borg_note("# Healing with exact live spell record.");
+            return true;
+        }
+    }
+
     /* Cure light Wounds (2d10) */
     if (pct_down >= 30 && (pct_down <= 40 || borg.trait[BI_CLEVEL] < 10)
         && ((danger) < borg.trait[BI_CURHP] + clw_heal)

@@ -237,7 +237,7 @@ bool borg_surrounded(void)
     }
 
     /* Safe grids are decreased */
-    safe_grids = safe_grids - non_safe_grids;
+    safe_grids = MAX(0, safe_grids - non_safe_grids);
 
     /* Am I in hallway? If so don't worry about it */
     if (safe_grids == 1 && adjacent_monsters == 1)
@@ -648,6 +648,7 @@ bool borg_escape(int b_q)
     int risky_boost = 0;
     int j;
     int glyphs = 0;
+    int live_escape;
 
     borg_grid *ag;
 
@@ -738,10 +739,14 @@ bool borg_escape(int b_q)
             && !borg.near.unique)) {
 
         int tmp_allow_fail = 15;
+        live_escape = borg_choose_teleport_spell_entry(
+            tmp_allow_fail - 10, false);
 
         if (borg_escape_stair()
             || (borg_allow_teleport()
-                && (borg_dimension_door(tmp_allow_fail - 10)
+                && ((live_escape >= 0
+                        && borg_spell_by_index(live_escape))
+                    || borg_dimension_door(tmp_allow_fail - 10)
                     || borg_spell_fail(TELEPORT_SELF, tmp_allow_fail - 10)
                     || borg_spell_fail(PORTAL, tmp_allow_fail - 10)
                     || borg_shadow_shift(tmp_allow_fail - 10)
@@ -852,9 +857,13 @@ bool borg_escape(int b_q)
             && !borg.near.unique)) {
 
         /* Try teleportation */
+        live_escape = borg_choose_teleport_spell_entry(
+            allow_fail - 10, false);
         if (borg_escape_stair()
             || (borg_allow_teleport()
-                && (borg_dimension_door(allow_fail - 10)
+                && ((live_escape >= 0
+                        && borg_spell_by_index(live_escape))
+                    || borg_dimension_door(allow_fail - 10)
                     || borg_spell_fail(TELEPORT_SELF, allow_fail - 10)
                     || borg_spell_fail(PORTAL, allow_fail - 10)
                     || borg_shadow_shift(allow_fail - 10)

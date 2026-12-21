@@ -1136,7 +1136,7 @@ static int borg_defend_aux_tele_away(int p1)
 
     /* Cant when screwed */
     if (borg.trait[BI_ISBLIND] || borg.trait[BI_ISCONFUSED]
-        || borg.trait[BI_ISFORGET])
+        || borg.trait[BI_ISFORGET] || no_light(player))
         return 0;
 
     /*

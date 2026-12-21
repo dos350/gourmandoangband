@@ -189,12 +189,17 @@ bool borg_recover(void)
     /* Heal damage */
     if ((borg.trait[BI_CURHP] < borg.trait[BI_MAXHP] / 2) && (q < 75) && p == 0
         && (borg.trait[BI_CURSP] > borg.trait[BI_MAXSP] / 4)) {
+        enum borg_spells healing_spell = borg_choose_healing_spell(
+            borg.trait[BI_MAXHP] - borg.trait[BI_CURHP], 25);
+        int healing_spell_entry = borg_choose_healing_spell_entry(
+            borg.trait[BI_MAXHP] - borg.trait[BI_CURHP], 25);
+
         if (borg_activate_item(act_heal1) || borg_activate_item(act_heal2)
-            || borg_activate_item(act_heal3) || borg_spell(HEALING)
-            || borg_spell(HOLY_WORD) || borg_spell(CURE_MORTAL_WOUNDS)
-            || borg_spell(CURE_CRITICAL_WOUNDS)
-            || borg_spell(CURE_SERIOUS_WOUNDS) || borg_spell(MINOR_HEALING)
-            || borg_spell(HEROISM)) {
+            || borg_activate_item(act_heal3)
+            || (healing_spell_entry >= 0
+                && borg_spell_by_index(healing_spell_entry))
+            || (healing_spell != NO_SPELL && borg_spell(healing_spell))
+            || borg_spell(HOLY_WORD) || borg_spell(HEROISM)) {
             /* Take note */
             borg_note(format("# heal damage (recovering)"));
 

@@ -217,6 +217,17 @@ struct borg_spell_rating {
  */
 typedef struct borg_magic borg_magic;
 
+enum borg_spell_target {
+    BORG_SPELL_TARGET_NONE,
+    BORG_SPELL_TARGET_AIM,
+    BORG_SPELL_TARGET_IDENTIFY,
+    BORG_SPELL_TARGET_RECHARGE,
+    BORG_SPELL_TARGET_BRAND_AMMO,
+    BORG_SPELL_TARGET_ENCHANT_ARMOUR,
+    BORG_SPELL_TARGET_ENCHANT_WEAPON,
+    BORG_SPELL_TARGET_MONSTER_TYPE
+};
+
 /*
  * A spell/prayer in a book
  */
@@ -233,6 +244,7 @@ struct borg_magic {
     int32_t     times; /* Times this spell was cast */
     uint8_t     probe_fail_rate; /* Last failure rate when tested; 100 means never */
     enum borg_spells spell_enum;
+    enum borg_spell_target target;
 };
 
 /*
@@ -264,6 +276,24 @@ extern int borg_spell_stat(void);
  * Determine if borg can cast a given spell (when fully rested)
  */
 extern bool borg_spell_legal(const enum borg_spells spell);
+
+/*
+ * Choose the smallest live healing spell that covers the missing HP.
+ */
+extern enum borg_spells borg_choose_healing_spell(
+    int missing_hp, int allow_fail);
+
+/*
+ * Choose the exact live spell entry that best covers the missing HP.
+ */
+extern int borg_choose_healing_spell_entry(
+    int missing_hp, int allow_fail);
+
+/*
+ * Choose an exact live teleport spell entry.
+ */
+extern int borg_choose_teleport_spell_entry(
+    int allow_fail, bool phase_only);
 
 /*
  * Determine if borg can cast a given spell (right now)
