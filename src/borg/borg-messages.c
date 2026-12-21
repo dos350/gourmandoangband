@@ -371,6 +371,17 @@ static void borg_parse_aux(char *msg, int len)
         return;
     }
 
+    /* The game refused a cast; drop its queued book/spell keys so they
+     * are not read by the next prompt (e.g. "Aim which wand?") */
+    if (prefix(msg, "You cannot see!") || prefix(msg, "You are too confused!")) {
+        borg_note("# Cast refused.");
+        borg_failure = true;
+        borg_flush();
+        successful_target = 0;
+        borg_confirm_target = false;
+        return;
+    }
+
     /* Notice "failure" */
     if (prefix(msg, "You failed ")) {
         /* Store the keypress */

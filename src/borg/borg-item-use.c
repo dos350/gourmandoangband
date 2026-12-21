@@ -339,28 +339,7 @@ bool borg_eat_food_any(void)
 {
     int i;
 
-    /* Scan the inventory for "normal" food */
-    for (i = 0; i < z_info->pack_size; i++) {
-        borg_item *item = &borg_items[i];
-
-        /* Skip empty items */
-        if (!item->iqty)
-            continue;
-
-        /* Skip unknown food */
-        if (!item->aware)
-            continue;
-
-        /* Skip non-food */
-        if (item->tval != TV_FOOD)
-            continue;
-
-        /* Eat something of that type */
-        if (borg_eat(item->tval, item->sval))
-            return true;
-    }
-
-    /* Scan the inventory for "okay" food */
+    /* Try food without harmful effects first. */
     for (i = 0; i < z_info->pack_size; i++) {
         borg_item *item = &borg_items[i];
 
@@ -376,9 +355,38 @@ bool borg_eat_food_any(void)
         if (item->tval != TV_FOOD && item->tval != TV_MUSHROOM)
             continue;
 
+        /* SET_TO nourishment can lower the food level (e.g. Purging). */
+        if (item->tval == TV_MUSHROOM
+            && !borg_obj_has_effect(item->kind, EF_NOURISH, 0)
+            && !borg_obj_has_effect(item->kind, EF_NOURISH, 3))
+            continue;
+
+        if (borg_food_has_harmful_effect(item->kind))
+            continue;
+
+        /* Eat something of that type */
+        if (borg_eat(item->tval, item->sval))
+            return true;
+    }
+
+    /* If there is no safe food, use any nourishment available. */
+    for (i = 0; i < z_info->pack_size; i++) {
+        borg_item *item = &borg_items[i];
+
+        /* Skip empty items */
+        if (!item->iqty)
+            continue;
+
+        /* Skip unknown food */
+        if (!item->aware)
+            continue;
+
         /* Skip non-food */
-        if (!borg_obj_has_effect(item->kind, EF_NOURISH, 0)
-            && !borg_obj_has_effect(item->kind, EF_NOURISH, 2)
+        if (item->tval != TV_FOOD && item->tval != TV_MUSHROOM)
+            continue;
+
+        if (item->tval == TV_MUSHROOM
+            && !borg_obj_has_effect(item->kind, EF_NOURISH, 0)
             && !borg_obj_has_effect(item->kind, EF_NOURISH, 3))
             continue;
 
@@ -1168,8 +1176,15 @@ bool borg_use_things(void)
     /* Eat food */
     if (borg.trait[BI_ISHUNGRY]) {
         /* Attempt to satisfy hunger */
-        if (borg_spell(REMOVE_HUNGER) || borg_spell(HERBAL_CURING)
-            || borg_quaff_potion(sv_potion_slime_mold)
+        if (borg_spell(REMOVE_HUNGER) || borg_spell(HERBAL_CURING)) {
+            return true;
+        }
+        if (borg.trait[BI_CLASS] == CLASS_GOURMAND
+            && sv_food_cheeseburger > sv_food_ration
+            && borg_eat(TV_FOOD, sv_food_cheeseburger)) {
+            return true;
+        }
+        if (borg_quaff_potion(sv_potion_slime_mold)
             || borg_eat(TV_FOOD, sv_food_slime_mold)
             || borg_eat(TV_FOOD, sv_food_slice)
             || borg_eat(TV_FOOD, sv_food_apple)
@@ -1179,6 +1194,10 @@ bool borg_use_things(void)
             || borg_eat(TV_FOOD, sv_food_ration)
             || borg_eat(TV_FOOD, sv_food_waybread)
             || borg_eat(TV_FOOD, sv_food_draught)
+            || borg_eat(TV_FOOD, sv_food_cheeseburger)
+            || borg_eat(TV_FOOD, sv_food_biscuit)
+            || borg_eat(TV_FOOD, sv_food_escargot)
+            || borg_eat(TV_FOOD, sv_food_sip)
             || borg_activate_item(act_food_waybread)) {
             return true;
         }
@@ -1189,20 +1208,13 @@ bool borg_use_things(void)
 }
 
 /*
- * Recharge things
- *
- * XXX XXX XXX Prioritize available items
+ * Recharge the most valuable eligible device, preferring the one with fewer
+ * charges when values are equal.
  */
-bool borg_recharging(void)
+int borg_recharge_target(void)
 {
-    int  i      = -1;
-    bool charge = false;
-
-    /* Forbid blind/confused */
-    if (borg.trait[BI_ISBLIND] || borg.trait[BI_ISCONFUSED])
-        return false;
-
-    /* XXX XXX XXX Dark */
+    int  i, target = -1;
+    bool charge;
 
     /* Look for an item to recharge */
     for (i = 0; i < z_info->pack_size; i++) {
@@ -1247,29 +1259,48 @@ bool borg_recharging(void)
                 charge = false;
         }
 
-        /* get the next item if we are not to charge this one */
         if (!charge)
             continue;
 
-        /* Attempt to recharge */
-        if (borg_read_scroll(sv_scroll_recharging)
-            || borg_spell_fail(RECHARGING, 96)
-            || borg_activate_item(act_recharge)) {
-            /* Message */
-            borg_note(format("Recharging %s with current charge of %d",
-                item->desc, item->pval));
-
-            /* Recharge the item */
-            borg_keypress(all_letters_nohjkl[i]);
-
-            /* Success */
-            return true;
-        } else
-            /* if we fail once, no need to try again. */
-            break;
+        if (target < 0 || item->value > borg_items[target].value
+            || (item->value == borg_items[target].value
+                && item->pval < borg_items[target].pval))
+            target = i;
     }
 
-    /* Nope */
+    if (target < 0)
+        return -1;
+
+    return target;
+}
+
+bool borg_recharging(void)
+{
+    int target;
+
+    /* Forbid blind/confused */
+    if (borg.trait[BI_ISBLIND] || borg.trait[BI_ISCONFUSED])
+        return false;
+
+    target = borg_recharge_target();
+    if (target < 0)
+        return false;
+
+    /* Attempt to recharge */
+    if (borg_read_scroll(sv_scroll_recharging)
+        || (!no_light(player) && borg_spell_fail(RECHARGING, 96))
+        || borg_activate_item(act_recharge)) {
+        borg_item *item = &borg_items[target];
+
+        borg_note(format("Recharging %s with current charge of %d",
+            item->desc, item->pval));
+
+        /* Recharge the item */
+        borg_keypress(all_letters_nohjkl[target]);
+
+        return true;
+    }
+
     return false;
 }
 

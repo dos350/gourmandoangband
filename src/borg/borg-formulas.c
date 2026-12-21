@@ -903,6 +903,10 @@ int32_t borg_power_dynamic(void)
                 if (!as)
                     break;
 
+                /* Unrated spells have no Borg action. */
+                if (as->rating <= 0)
+                    continue;
+
                 /* Track minimum level */
                 if (as->level > borg.trait[BI_MAXCLEVEL])
                     continue;
@@ -918,13 +922,19 @@ int32_t borg_power_dynamic(void)
 
         /* The "easy" books */
         else {
-            int what, when = 99;
+            int  what, when = 99;
+            bool has_rated_spell = false;
 
             /* Scan the spells */
             for (what = 0; what < 9; what++) {
                 borg_magic *as = borg_get_spell_entry(book, what);
                 if (!as)
                     break;
+
+                if (as->rating <= 0)
+                    continue;
+
+                has_rated_spell = true;
 
                 /* Track minimum level */
                 if (as->level < when)
@@ -933,6 +943,9 @@ int32_t borg_power_dynamic(void)
                 /* Track Mana req. */
                 /* if (as->power < mana) mana = as->power; */
             }
+
+            if (!has_rated_spell)
+                continue;
 
             /* HACK: Ignore "difficult" normal books */
             if ((when > 5) && (when >= borg.trait[BI_MAXCLEVEL] + 2))

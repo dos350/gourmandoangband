@@ -21,8 +21,12 @@
 
 #ifdef ALLOW_BORG
 
+#include "../effect-handler.h"
 #include "../effects.h"
 #include "../player-spell.h"
+#include "../player-timed.h"
+#include "../project.h"
+#include "../trap.h"
 #include "../ui-menu.h"
 
 #include "borg.h"
@@ -39,78 +43,59 @@
 borg_magic *borg_magics = NULL;
 
 
-static borg_spell_rating *borg_spell_ratings;
-// !FIX !TODO for now put this in the code.  It should probably end up in borg.txt or a new borg.cfg
-// I also gave low ratings to spells that are new since the borg doesn't know when to use them yet.
 static borg_spell_rating borg_spell_ratings_MAGE[] =
 {
     { "Magic Missile", 95, MAGIC_MISSILE },
     { "Light Room", 65, LIGHT_ROOM },
-    { "Find Traps, Doors & Stairs", 85, FIND_TRAPS_DOORS_STAIRS },
     { "Phase Door", 95, PHASE_DOOR },
-    { "Electric Arc", 85, ELECTRIC_ARC },
-    { "Detect Monsters", 85, DETECT_MONSTERS },
     { "Fire Ball", 75, FIRE_BALL },
     { "Recharging", 65, RECHARGING },
     { "Identify Rune", 95, IDENTIFY_RUNE },
     { "Treasure Detection", 5, TREASURE_DETECTION }, /* borg never uses this */
     { "Frost Bolt", 75, FROST_BOLT },
-    { "Reveal Monsters", 85, REVEAL_MONSTERS },
-    { "Acid Spray", 75, ACID_SPRAY },
     { "Disable Traps, Destroy Doors", 95, DISABLE_TRAPS_DESTROY_DOORS },
     { "Teleport Self", 95, TELEPORT_SELF },
     { "Teleport Other", 75, TELEPORT_OTHER },
-    { "Resistance", 90, RESISTANCE },
-    { "Tap Magical Energy", 5, TAP_MAGICAL_ENERGY }, /* need to figure out when to cast this one */
-    { "Mana Channel", 95, MANA_CHANNEL },
+    { "Resist Cold", 85, RESIST_COLD_SPELL },
+    { "Resist Fire", 85, RESIST_FIRE_SPELL },
+    { "Shield", 85, SHIELD_SPELL },
     { "Door Creation", 65, DOOR_CREATION },
-    { "Mana Bolt", 95, MANA_BOLT },
     { "Teleport Level", 65, TELEPORT_LEVEL },
     { "Detection", 95, DETECTION },
-    { "Dimension Door", 95, DIMENSION_DOOR },
-    { "Thrust Away", 55, THRUST_AWAY },
     { "Shock Wave", 85, SHOCK_WAVE },
     { "Explosion", 85, EXPLOSION },
     { "Banishment", 75, BANISHMENT },
     { "Mass Banishment", 65, MASS_BANISHMENT },
-    { "Mana Storm", 75, MANA_STORM }
+    { "Mana Storm", 75, MANA_STORM },
+    { "Lightning Bolt", 85, LIGHTNING_BOLT },
+    { "Fire Bolt", 85, FIRE_BOLT },
+    { "Acid Bolt", 85, ACID_BOLT },
+    { "Frost Ball", 80, FROST_BALL },
+    { "Acid Ball", 80, ACID_BALL },
+    { "Cloud Kill", 75, CLOUD_KILL }
 };
-static borg_spell_rating borg_spell_ratings_DRUID[] =
+static borg_spell_rating borg_spell_ratings_SHARED_FALLBACK[] =
 {
-    { "Detect Life", 95,  DETECT_LIFE },
-    { "Fox Form", 5, FOX_FORM }, // !FIX !TODO need to know when to cast any of the shapechanges
+    { "Minor Healing", 65, MINOR_HEALING },
     { "Remove Hunger", 85, REMOVE_HUNGER },
     { "Stinking Cloud", 95, STINKING_CLOUD },
-    { "Confuse Monster", 55, CONFUSE_MONSTER },
     { "Slow Monster", 65, SLOW_MONSTER },
     { "Cure Poison", 55, CURE_POISON },
     { "Resist Poison", 60, RESIST_POISON },
     { "Turn Stone to Mud", 80, TURN_STONE_TO_MUD },
     { "Sense Surroundings", 80, SENSE_SURROUNDINGS },
-    { "Lightning Strike", 85, LIGHTNING_STRIKE },
-    { "Earth Rising", 70, EARTH_RISING },
-    { "Trance", 55, TRANCE },
-    { "Mass Sleep", 80, MASS_SLEEP },
-    { "Become Pukel-man", 5, BECOME_PUKEL_MAN }, // !FIX !TODO shapechange
-    { "Eagle's Flight", 5, EAGLES_FLIGHT }, // !FIX !TODO shapechange
-    { "Bear Form", 5, BEAR_FORM }, // !FIX !TODO shapechange
-    { "Tremor", 80, TREMOR },
-    { "Haste Self", 90, HASTE_SELF },
-    { "Revitalize", 95, REVITALIZE },
-    { "Rapid Regeneration", 55, RAPID_REGENERATION },
-    { "Herbal Curing", 90, HERBAL_CURING },
     { "Meteor Swarm", 90, METEOR_SWARM },
     { "Rift", 90, RIFT },
-    { "Ice Storm", 85, ICE_STORM },
-    { "Volcanic Eruption", 60, VOLCANIC_ERUPTION },
-    { "River of Lightning", 90, RIVER_OF_LIGHTNING }
+    { "Ice Storm", 85, ICE_STORM }
 };
 
 static borg_spell_rating borg_spell_ratings_PRIEST[] =
 {
     { "Call Light", 65, CALL_LIGHT },
     { "Detect Evil", 85, DETECT_EVIL },
-    { "Minor Healing", 65, MINOR_HEALING },
+    { "Cure Serious Wounds", 65, CURE_SERIOUS_WOUNDS },
+    { "Cure Critical Wounds", 75, CURE_CRITICAL_WOUNDS },
+    { "Cure Mortal Wounds", 85, CURE_MORTAL_WOUNDS },
     { "Bless", 85, BLESS },
     { "Sense Invisible", 75, SENSE_INVISIBLE },
     { "Heroism", 75, HEROISM },
@@ -128,43 +113,10 @@ static borg_spell_rating borg_spell_ratings_PRIEST[] =
     { "Clairvoyance", 85, CLAIRVOYANCE },
     { "Enchant Weapon", 75, ENCHANT_WEAPON },
     { "Enchant Armour", 75, ENCHANT_ARMOUR },
-    { "Smite Evil", 75, SMITE_EVIL },
     { "Glyph of Warding", 95, GLYPH_OF_WARDING },
-    { "Demon Bane", 85, DEMON_BANE },
     { "Banish Evil", 85, BANISH_EVIL },
     { "Word of Destruction", 75, WORD_OF_DESTRUCTION },
-    { "Holy Word", 85, HOLY_WORD },
-    { "Spear of Orom\xC3\xab", 85, SPEAR_OF_OROME }, /* "Spear of Orom(e + diaresis)" */
-    { "Light of Varda", 85, LIGHT_OF_VARDA } /* "Light of Varda"*/
-};
-static borg_spell_rating borg_spell_ratings_NECROMANCER[] =
-{
-    { "Nether Bolt", 95, NETHER_BOLT },
-    { "Sense Invisible", 85, SENSE_INVISIBLE },
-    { "Create Darkness", 5, CREATE_DARKNESS },
-    { "Bat Form", 5, BAT_FORM }, // !FIX !TODO shapechange
-    { "Read Minds", 85, READ_MINDS },
-    { "Tap Unlife", 85, TAP_UNLIFE },
-    { "Crush", 95, CRUSH },
-    { "Sleep Evil", 85, SLEEP_EVIL },
-    { "Shadow Shift", 95, SHADOW_SHIFT },
-    { "Disenchant", 25, DISENCHANT },
-    { "Frighten", 85, FRIGHTEN },
-    { "Vampire Strike", 75, VAMPIRE_STRIKE },
-    { "Dispel Life", 65, DISPEL_LIFE },
-    { "Dark Spear", 65, DARK_SPEAR },
-    { "Warg Form", 5, WARG_FORM }, // !FIX !TODO shapechange
-    { "Banish Spirits", 65, BANISH_SPIRITS },
-    { "Annihilate", 95, ANNIHILATE },
-    { "Grond's Blow", 85, GRONDS_BLOW },
-    { "Unleash Chaos", 85, UNLEASH_CHAOS },
-    { "Fume of Mordor", 75, FUME_OF_MORDOR },
-    { "Storm of Darkness", 65, STORM_OF_DARKNESS },
-    { "Power Sacrifice", 5, POWER_SACRIFICE },  /* not sure if this is borg happy. */
-    { "Zone of Unmagic", 5, ZONE_OF_UNMAGIC },  // !FIX !TODO defense?  not sure how to code.
-    { "Vampire Form", 5, VAMPIRE_FORM }, // !FIX !TODO shapechange
-    { "Curse", 65, CURSE },
-    { "Command", 5, COMMAND } // !FIX !TODO defense?  not sure how to code.
+    { "Holy Word", 85, HOLY_WORD }
 };
 static borg_spell_rating borg_spell_ratings_PALADIN[] =
 {
@@ -172,6 +124,9 @@ static borg_spell_rating borg_spell_ratings_PALADIN[] =
     { "Detect Evil", 85, DETECT_EVIL },
     { "Call Light", 85, CALL_LIGHT },
     { "Minor Healing", 95, MINOR_HEALING },
+    { "Cure Serious Wounds", 85, CURE_SERIOUS_WOUNDS },
+    { "Cure Critical Wounds", 90, CURE_CRITICAL_WOUNDS },
+    { "Cure Mortal Wounds", 95, CURE_MORTAL_WOUNDS },
     { "Sense Invisible", 65, SENSE_INVISIBLE },
     { "Heroism", 85, HEROISM },
     { "Protection from Evil", 85, PROTECTION_FROM_EVIL },
@@ -179,69 +134,55 @@ static borg_spell_rating borg_spell_ratings_PALADIN[] =
     { "Word of Recall", 95, WORD_OF_RECALL },
     { "Healing", 95, HEALING },
     { "Clairvoyance", 85, CLAIRVOYANCE },
-    { "Smite Evil", 55, SMITE_EVIL },
-    { "Demon Bane", 55, DEMON_BANE },
     { "Enchant Weapon", 75, ENCHANT_WEAPON },
-    { "Enchant Armour", 85, ENCHANT_ARMOUR },
-    { "Single Combat", 95, SINGLE_COMBAT } // !FIX !TODO defense?  not sure how to code.
+    { "Enchant Armour", 85, ENCHANT_ARMOUR }
 };
 static borg_spell_rating borg_spell_ratings_ROGUE[] =
 {
-    { "Detect Monsters", 85, DETECT_MONSTERS },
     { "Phase Door", 95, PHASE_DOOR },
     { "Object Detection", 55, OBJECT_DETECTION },
     { "Detect Stairs", 55, DETECT_STAIRS },
     { "Recharging", 85, RECHARGING },
-    { "Reveal Monsters", 85, REVEAL_MONSTERS },
     { "Teleport Self", 95, TELEPORT_SELF },
-    { "Hit and Run", 15, HIT_AND_RUN }, // !FIX !TODO not sure how to code this
     { "Teleport Other", 85, TELEPORT_OTHER },
-    { "Teleport Level", 75, TELEPORT_LEVEL }
+    { "Teleport Level", 75, TELEPORT_LEVEL },
+    { "Spear of Light", 75, SPEAR_OF_LIGHT },
+    { "Heroism", 75, HEROISM },
+    { "Berserker", 75, BERSERK_STRENGTH },
+    { "Resist Cold", 75, RESIST_COLD_SPELL },
+    { "Resist Fire", 75, RESIST_FIRE_SPELL },
+    { "Shield", 75, SHIELD_SPELL }
 };
 static borg_spell_rating borg_spell_ratings_RANGER[] =
 {
     { "Remove Hunger", 95, REMOVE_HUNGER },
-    { "Detect Life", 85, DETECT_LIFE },
-    { "Herbal Curing", 95, HERBAL_CURING },
     { "Resist Poison", 85, RESIST_POISON },
     { "Turn Stone to Mud", 85, TURN_STONE_TO_MUD },
     { "Sense Surroundings", 75, SENSE_SURROUNDINGS },
-    { "Cover Tracks", 25, COVER_TRACKS }, // !FIX !TODO prep?
-    { "Create Arrows", 85, CREATE_ARROWS }, // !FIX !TODO
     { "Haste Self", 95, HASTE_SELF },
-    { "Decoy", 5, DECOY }, // !FIX !TODO not sure what to do with this
-    { "Brand Ammunition", 95, BRAND_AMMUNITION }
-};
-static borg_spell_rating borg_spell_ratings_BLACKGUARD[] =
-{
-    { "Seek Battle", 55, SEEK_BATTLE },
-    { "Berserk Strength", 95, BERSERK_STRENGTH },
-    { "Whirlwind Attack", 85, WHIRLWIND_ATTACK },
-    { "Shatter Stone", 95, SHATTER_STONE },
-    { "Leap into Battle", 65, LEAP_INTO_BATTLE },
-    { "Grim Purpose", 65, GRIM_PURPOSE },
-    { "Maim Foe", 75, MAIM_FOE },
-    { "Howl of the Damned", 55, HOWL_OF_THE_DAMNED },
-    { "Relentless Taunting", 5, RELENTLESS_TAUNTING }, /* seems to dangerous for borg right now */
-    { "Venom", 55, VENOM },
-    { "Werewolf Form", 5, WEREWOLF_FORM }, // !FIX !TODO shapechange
-    { "Bloodlust", 5, BLOODLUST }, /* seems to dangerous for borg right now */
-    { "Unholy Reprieve", 95, UNHOLY_REPRIEVE },
-    { "Forceful Blow", 5, FORCEFUL_BLOW }, // !FIX !TODO need to code this
-    { "Quake", 95, QUAKE }
+    { "Spear of Light", 75, SPEAR_OF_LIGHT },
+    { "Heroism", 85, HEROISM },
+    { "Berserker", 75, BERSERK_STRENGTH },
+    { "Resist Cold", 85, RESIST_COLD_SPELL },
+    { "Resist Fire", 85, RESIST_FIRE_SPELL },
+    { "Shield", 85, SHIELD_SPELL }
 };
 
-/*
- * get the stat used for casting spells
- *
- * Assumes the first spell determines the realm thus stat for all spells
- */
+/* Get the stat used for casting spells from the first live spell record. */
 int borg_spell_stat(void)
 {
-    if (borg_can_cast()) {
-        struct class_spell *spell = &(player->class->magic.books[0].spells[0]);
-        if (spell != NULL) {
-            return spell->realm->stat;
+    const struct class_magic *magic = &player->class->magic;
+    int book_num;
+
+    for (book_num = 0; book_num < magic->num_books; book_num++) {
+        const struct class_book *book = &magic->books[book_num];
+        int spell_num;
+
+        for (spell_num = 0; spell_num < book->num_spells; spell_num++) {
+            const struct class_spell *spell = &book->spells[spell_num];
+
+            if (spell->realm)
+                return spell->realm->stat;
         }
     }
 
@@ -257,26 +198,13 @@ bool borg_can_cast(void)
 }
 
 /*
- * Does this player mostly cast spells
- * HACK: Rather than hard code classes, assume any class with
- * more than three books is primarily casting
- * !FIX !TODO consider adding is_primary_caster to class struct
- */
-bool borg_primarily_caster(void)
-{
-    return player->class->magic.num_books > 3;
-}
-
-/*
  * get the level at which Heroism (spell) grants Heroism (effect)
+ * In this fork only Rogues and Rangers have the spell and it always
+ * grants heroism.
  */
 int borg_heroism_level(void)
 {
-    if (borg.trait[BI_CLASS] == CLASS_PRIEST)
-        return 20;
-    if (borg.trait[BI_CLASS] == CLASS_PALADIN)
-        return 15;
-    return 99;
+    return 0;
 }
 
 /*
@@ -344,17 +272,31 @@ borg_magic *borg_get_spell_entry(int book, int entry)
  */
 static int borg_get_spell_number(const enum borg_spells spell)
 {
+    int first_match = -1;
+
+    if (spell == NO_SPELL)
+        return -1;
+
     /* The borg must be able to "cast" spells */
     if (borg_magics == NULL)
         return -1;
 
     int total_spells = player->class->magic.total_spells;
     for (int spell_num = 0; spell_num < total_spells; spell_num++) {
-        if (borg_magics[spell_num].spell_enum == spell)
+        borg_magic *as = &borg_magics[spell_num];
+
+        if (as->spell_enum != spell)
+            continue;
+
+        if (first_match < 0)
+            first_match = spell_num;
+
+        if (borg.book_idx[as->book] >= 0
+            && as->status >= BORG_MAGIC_TEST)
             return spell_num;
     }
 
-    return -1;
+    return first_match;
 }
 
 /*
@@ -374,9 +316,8 @@ int borg_get_spell_power(const enum borg_spells spell)
 /*
  * Determine if borg can cast a given spell (when fully rested)
  */
-bool borg_spell_legal(const enum borg_spells spell)
+static bool borg_spell_entry_legal(int spell_num)
 {
-    int spell_num = borg_get_spell_number(spell);
     if (spell_num < 0)
         return false;
 
@@ -398,30 +339,233 @@ bool borg_spell_legal(const enum borg_spells spell)
     return true;
 }
 
+bool borg_spell_legal(const enum borg_spells spell)
+{
+    return borg_spell_entry_legal(borg_get_spell_number(spell));
+}
+
+static bool borg_spell_entry_okay(int spell_num);
+
+/*
+ * Choose the smallest live healing action that covers the missing HP.
+ */
+enum borg_spells borg_choose_healing_spell(int missing_hp, int allow_fail)
+{
+    static const enum borg_spells healing_spells[] = {
+        MINOR_HEALING,
+        CURE_SERIOUS_WOUNDS,
+        CURE_CRITICAL_WOUNDS,
+        CURE_MORTAL_WOUNDS,
+        HEALING
+    };
+
+    enum borg_spells fallback = NO_SPELL;
+    int fallback_healing = 0;
+
+    if (missing_hp <= 0)
+        return NO_SPELL;
+
+    for (size_t i = 0; i < N_ELEMENTS(healing_spells); i++) {
+        enum borg_spells spell = healing_spells[i];
+        int spell_num = borg_get_spell_number(spell);
+
+        if (spell_num < 0 || !borg_spell_okay_fail(spell, allow_fail))
+            continue;
+
+        const struct class_spell *cspell = spell_by_index(player, spell_num);
+        const struct effect *eff = cspell->effect;
+        int healing = 0;
+
+        while (eff != NULL) {
+            if (eff->index == EF_HEAL_HP && eff->dice) {
+                healing = dice_evaluate(
+                    eff->dice, player->lev, AVERAGE, NULL);
+                break;
+            }
+            eff = eff->next;
+        }
+
+        if (healing <= 0)
+            continue;
+
+        if (healing >= missing_hp)
+            return spell;
+
+        if (healing > fallback_healing) {
+            fallback = spell;
+            fallback_healing = healing;
+        }
+    }
+
+    return fallback;
+}
+
+/*
+ * Choose the exact live spell entry that best covers the missing HP.
+ */
+int borg_choose_healing_spell_entry(int missing_hp, int allow_fail)
+{
+    int target = -1;
+    int target_healing = 0;
+
+    if (missing_hp <= 0)
+        return -1;
+
+    for (int spell_num = 0;
+         spell_num < player->class->magic.total_spells;
+         spell_num++) {
+        const struct class_spell *cspell = spell_by_index(player, spell_num);
+        const struct effect *eff;
+        int healing = 0;
+
+        if (cspell == NULL
+            || !borg_spell_entry_okay(spell_num)
+            || spell_chance(spell_num) > allow_fail)
+            continue;
+
+        eff = cspell->effect;
+        while (eff != NULL) {
+            if (eff->index == EF_HEAL_HP && eff->dice) {
+                healing = dice_evaluate(
+                    eff->dice, player->lev, AVERAGE, NULL);
+                break;
+            }
+            eff = eff->next;
+        }
+
+        if (healing <= 0)
+            continue;
+
+        if (target < 0) {
+            target = spell_num;
+            target_healing = healing;
+        } else if (target_healing < missing_hp) {
+            if (healing >= missing_hp) {
+                if (target_healing < missing_hp) {
+                    target = spell_num;
+                    target_healing = healing;
+                }
+            } else if (healing > target_healing) {
+                target = spell_num;
+                target_healing = healing;
+            }
+        } else if (healing >= missing_hp && healing < target_healing) {
+            target = spell_num;
+            target_healing = healing;
+        }
+    }
+
+    return target;
+}
+
+/*
+ * Choose an exact live teleport spell entry.  Short-range teleports are
+ * selected for phase-only use; otherwise the largest range/effect and lowest
+ * mana cost are preferred.
+ */
+int borg_choose_teleport_spell_entry(int allow_fail, bool phase_only)
+{
+    int target = -1;
+    int target_range = -1;
+    int target_power = 999;
+
+    for (int spell_num = 0;
+         spell_num < player->class->magic.total_spells;
+         spell_num++) {
+        const struct class_spell *cspell = spell_by_index(player, spell_num);
+        const struct effect *eff;
+        int range = 0;
+
+        if (cspell == NULL
+            || no_light(player)
+            || borg.trait[BI_ISBLIND]
+            || borg.trait[BI_ISCONFUSED]
+            || !borg_spell_entry_legal(spell_num)
+            || borg_magics[spell_num].power > borg.trait[BI_CURSP]
+            || spell_chance(spell_num) > allow_fail)
+            continue;
+
+        eff = cspell->effect;
+        while (eff != NULL) {
+            if (eff->index == EF_TELEPORT && eff->dice) {
+                range = dice_evaluate(
+                    eff->dice, player->lev, AVERAGE, NULL);
+                break;
+            }
+            eff = eff->next;
+        }
+
+        if (range <= 0)
+            continue;
+
+        if (phase_only) {
+            if (range > 10)
+                continue;
+            if (target < 0 || cspell->smana < target_power
+                || (cspell->smana == target_power && range > target_range)) {
+                target = spell_num;
+                target_range = range;
+                target_power = cspell->smana;
+            }
+        } else if (target < 0
+                   || range > target_range
+                   || (range == target_range
+                       && cspell->smana < target_power)) {
+            target = spell_num;
+            target_range = range;
+            target_power = cspell->smana;
+        }
+    }
+
+    return target;
+}
+
 /*
  * check a spell for a given effect
  */
-static bool borg_spell_has_effect(int spell_num, uint16_t effect)
+static bool borg_class_spell_has_effect(
+    const struct class_spell *cspell, uint16_t effect, int subtype)
 {
-    const struct class_spell *cspell = spell_by_index(player, spell_num);
-    struct effect            *eff    = cspell->effect;
+    const struct effect *eff = cspell->effect;
     while (eff != NULL) {
-        if (eff->index == effect)
+        if (eff->index == effect
+            && (subtype < 0 || eff->subtype == subtype))
             return true;
         eff = eff->next;
     }
     return false;
 }
 
-/*
- * Determine if borg can cast a given spell (right now)
- */
-bool borg_spell_okay(const enum borg_spells spell)
+static bool borg_spell_has_effect(int spell_num, uint16_t effect)
 {
-    int reserve_mana = 0;
+    const struct class_spell *cspell = spell_by_index(player, spell_num);
+    return borg_class_spell_has_effect(cspell, effect, -1);
+}
 
-    int spell_num    = borg_get_spell_number(spell);
-    if (spell_num < 0)
+/*
+ * Get the mana reserve used by spell availability and attack scoring.
+ */
+int borg_get_mana_reserve(void)
+{
+    /* Low-level spellcasters should not reserve mana yet. */
+    if (borg.trait[BI_CLEVEL] < 35)
+        return 0;
+
+    /* Reserve the live cost of the best available teleport escape. */
+    int spell_num = borg_choose_teleport_spell_entry(50, false);
+    if (spell_num >= 0)
+        return borg_magics[spell_num].power;
+
+    return 0;
+}
+
+/*
+ * Determine if borg can cast a specific spell entry right now
+ */
+static bool borg_spell_entry_okay(int spell_num)
+{
+    if (spell_num < 0 || borg_magics == NULL
+        || spell_num >= player->class->magic.total_spells)
         return false;
 
     borg_magic *as = &borg_magics[spell_num];
@@ -430,37 +574,10 @@ bool borg_spell_okay(const enum borg_spells spell)
     if (no_light(player))
         return false;
 
-    /* Define reserve_mana for each class */
-    switch (borg.trait[BI_CLASS]) {
-    case CLASS_MAGE:
-        reserve_mana = 6;
-        break;
-    case CLASS_RANGER:
-        reserve_mana = 22;
-        break;
-    case CLASS_ROGUE:
-        reserve_mana = 20;
-        break;
-    case CLASS_NECROMANCER:
-        reserve_mana = 10;
-        break;
-    case CLASS_PRIEST:
-        reserve_mana = 8;
-        break;
-    case CLASS_PALADIN:
-        reserve_mana = 20;
-        break;
-    case CLASS_BLACKGUARD:
-        reserve_mana = 0;
-        break;
-    }
-
-    /* Low level spell casters should not worry about this */
-    if (borg.trait[BI_CLEVEL] < 35)
-        reserve_mana = 0;
+    int reserve_mana = borg_get_mana_reserve();
 
     /* Require ability (when rested) */
-    if (!borg_spell_legal(spell))
+    if (!borg_spell_entry_legal(spell_num))
         return false;
 
     /* Blind/confused/amnesia */
@@ -482,7 +599,7 @@ bool borg_spell_okay(const enum borg_spells spell)
             return true;
 
         /* Magic Missile OK */
-        if (MAGIC_MISSILE == spell && borg.trait[BI_CDEPTH] <= 35)
+        if (MAGIC_MISSILE == as->spell_enum && borg.trait[BI_CDEPTH] <= 35)
             return true;
 
         /* others are rejected */
@@ -491,6 +608,14 @@ bool borg_spell_okay(const enum borg_spells spell)
 
     /* Success */
     return true;
+}
+
+/*
+ * Determine if borg can cast a given spell (right now)
+ */
+bool borg_spell_okay(const enum borg_spells spell)
+{
+    return borg_spell_entry_okay(borg_get_spell_number(spell));
 }
 
 /*
@@ -526,14 +651,6 @@ int borg_spell_fail_rate(const enum borg_spells spell)
     if (!player_has(player, PF_ZERO_FAIL)) {
         if (minfail < 5)
             minfail = 5;
-    }
-
-    /* Necromancers are punished by being on lit squares */
-    /* necromancers like the dark */
-    if (borg.trait[BI_CLASS] == CLASS_NECROMANCER &&
-        borg_grids[borg.c.y][borg.c.x].info & BORG_LIGHT) {
-        chance += 25;
-
     }
 
     /* Minimum failure rate and max */
@@ -591,21 +708,16 @@ bool borg_spell_legal_fail(const enum borg_spells spell, int allow_fail)
 }
 
 /*
- * Attempt to cast a spell
+ * Attempt to cast a specific spell entry
  */
-bool borg_spell(const enum borg_spells spell)
+bool borg_spell_by_index(int spell_num)
 {
     int i;
 
-    int spell_num = borg_get_spell_number(spell);
-    if (spell_num < 0)
+    if (!borg_spell_entry_okay(spell_num))
         return false;
 
     borg_magic *as = &borg_magics[spell_num];
-
-    /* Require ability (right now) */
-    if (!borg_spell_okay(spell))
-        return false;
 
     /* Look for the book */
     i = borg.book_idx[as->book];
@@ -627,6 +739,14 @@ bool borg_spell(const enum borg_spells spell)
 
     /* Success */
     return true;
+}
+
+/*
+ * Attempt to cast a spell
+ */
+bool borg_spell(const enum borg_spells spell)
+{
+    return borg_spell_by_index(borg_get_spell_number(spell));
 }
 
 /*
@@ -702,7 +822,9 @@ void borg_cheat_spells(void)
     if (!borg_can_cast())
         return;
 
-    /* XXX XXX XXX Dark */
+    /* Spellbook commands are unavailable in darkness. */
+    if (no_light(player))
+        return;
 
     for (int book_idx = 0; book_idx < 8; book_idx++)         {
         /* Look for the book */
@@ -739,22 +861,300 @@ static int borg_get_book_offset(int index)
 }
 
 /*
+ * Some spells have a different name in this fork than the one the borg
+ * knows them by.
+ */
+static const struct {
+    const char *name;
+    const char *borg_name;
+} borg_spell_aliases[] = {
+    { "Light Area", "Light Room" },
+    { "Lesser Recharging", "Recharging" },
+    { "Greater Recharging", "Recharging" },
+    { "Enchant Armor", "Enchant Armour" },
+    { "Cure Light Wounds", "Minor Healing" },
+    { "Heal", "Healing" },
+    { "Blink", "Phase Door" }
+};
+
+static struct {
+    const borg_spell_rating *ratings;
+    size_t                   count;
+} borg_rating_tables[4];
+static size_t borg_rating_table_count;
+
+static const struct {
+    uint16_t         effect;
+    int              subtype;
+    uint8_t          rating;
+    enum borg_spells spell;
+} borg_spell_effect_ratings[] = {
+    { EF_GLYPH, GLYPH_WARDING, 95, GLYPH_OF_WARDING },
+    { EF_BRAND_AMMO, -1, 70, BRAND_AMMUNITION },
+    { EF_BRAND_WEAPON, -1, 70, BRAND_WEAPON },
+    { EF_ENCHANT, ENCH_TOBOTH, 75, ENCHANT_WEAPON },
+    { EF_ENCHANT, ENCH_TOAC, 75, ENCHANT_ARMOUR },
+    { EF_IDENTIFY, -1, 95, IDENTIFY_RUNE },
+    { EF_REMOVE_CURSE, -1, 85, REMOVE_CURSE },
+    { EF_RECHARGE, -1, 65, RECHARGING },
+    { EF_TELEPORT_LEVEL, -1, 75, TELEPORT_LEVEL },
+    { EF_RECALL, -1, 95, WORD_OF_RECALL },
+    { EF_LIGHT_LEVEL, -1, 85, CLAIRVOYANCE },
+    { EF_MAP_AREA, -1, 80, SENSE_SURROUNDINGS },
+    { EF_READ_MINDS, -1, 85, READ_MINDS },
+    { EF_DETECT_STAIRS, -1, 55, DETECT_STAIRS },
+    { EF_DETECT_EVIL, -1, 85, DETECT_EVIL },
+    { EF_DETECT_INVISIBLE_MONSTERS, -1, 85, DETECT_INVISIBLE_MONSTERS },
+    { EF_BANISH, -1, 75, BANISHMENT },
+    { EF_MASS_BANISH, -1, 65, MASS_BANISHMENT },
+    { EF_DESTRUCTION, -1, 75, WORD_OF_DESTRUCTION },
+    { EF_TIMED_INC, TMD_BLESSED, 85, BLESS },
+    { EF_TIMED_INC, TMD_FAST, 90, HASTE_SELF },
+    { EF_TIMED_INC, TMD_HERO, 80, HEROISM },
+    { EF_TIMED_INC, TMD_SHERO, 75, BERSERK_STRENGTH },
+    { EF_TIMED_INC, TMD_SINVIS, 70, SENSE_INVISIBLE },
+    { EF_TIMED_INC, TMD_PROTEVIL, 85, PROTECTION_FROM_EVIL },
+    { EF_TIMED_INC, TMD_SHIELD, 80, SHIELD_SPELL },
+    { EF_TIMED_INC, TMD_OPP_POIS, 75, RESIST_POISON },
+    { EF_TIMED_INC, TMD_OPP_FIRE, 80, RESIST_FIRE_SPELL },
+    { EF_TIMED_INC, TMD_OPP_COLD, 80, RESIST_COLD_SPELL },
+    { EF_TIMED_INC, TMD_TRAPSAFE, 70, TRAP_SAFETY },
+    { EF_CREATE_STAIRS, -1, 75, STAIR_CREATION },
+    { EF_CURE, TMD_AFRAID, 75, REMOVE_FEAR },
+    { EF_CURE, TMD_POISONED, 75, CURE_POISON },
+    { EF_TIMED_DEC, TMD_POISONED, 55, CURE_POISON },
+    { EF_BOLT_STATUS, PROJ_AWAY_ALL, 75, TELEPORT_OTHER },
+    { EF_BOLT_STATUS, PROJ_MON_SLOW, 65, SLOW_MONSTER },
+    { EF_BOLT_AWARE, PROJ_TURN_ALL, 65, FRIGHTEN },
+    { EF_BOLT_AWARE, PROJ_MON_CONF, 55, CONFUSE_MONSTER },
+    { EF_BOLT_AWARE, PROJ_MON_HOLD, 55, HOLD_MONSTER },
+    { EF_TOUCH_AWARE, PROJ_SLEEP_ALL, 70, SANCTUARY },
+    { EF_PROJECT_LOS, PROJ_SLEEP_ALL, 80, MASS_SLEEP },
+    { EF_PROJECT_LOS_AWARE, PROJ_SLEEP_ALL, 80, MASS_SLEEP },
+    { EF_PROJECT_LOS_AWARE, PROJ_TURN_UNDEAD, 65, TURN_UNDEAD },
+    { EF_PROJECT_LOS_AWARE, PROJ_DISP_UNDEAD, 65, DISPEL_UNDEAD },
+    { EF_PROJECT_LOS_AWARE, PROJ_DISP_EVIL, 65, DISPEL_EVIL },
+    { EF_PROJECT_LOS_AWARE, PROJ_AWAY_EVIL, 85, BANISH_EVIL },
+    { EF_PROJECT_LOS_AWARE, PROJ_TURN_ALL, 65, HOWL_OF_THE_DAMNED }
+};
+
+static void borg_add_rating_table(
+    size_t *n, const borg_spell_rating *ratings, size_t count)
+{
+    borg_rating_tables[*n].ratings = ratings;
+    borg_rating_tables[*n].count   = count;
+    (*n)++;
+}
+
+/*
+ * Find the borg's rating for a spell by name.  Tables are searched in the
+ * order they were added so the class's own table wins.
+ */
+static const borg_spell_rating *borg_find_spell_rating(const char *name)
+{
+    for (size_t a = 0; a < N_ELEMENTS(borg_spell_aliases); a++) {
+        if (streq(name, borg_spell_aliases[a].name)) {
+            name = borg_spell_aliases[a].borg_name;
+            break;
+        }
+    }
+
+    for (size_t t = 0; t < borg_rating_table_count; t++) {
+        for (size_t i = 0; i < borg_rating_tables[t].count; i++) {
+            if (streq(name, borg_rating_tables[t].ratings[i].name))
+                return &borg_rating_tables[t].ratings[i];
+        }
+    }
+    return NULL;
+}
+
+static bool borg_find_spell_effect_rating(const struct class_spell *spell,
+    uint8_t *rating, enum borg_spells *spell_enum)
+{
+    bool detects_objects
+        = borg_class_spell_has_effect(spell, EF_DETECT_ORE, -1)
+        || borg_class_spell_has_effect(spell, EF_SENSE_GOLD, -1)
+        || borg_class_spell_has_effect(spell, EF_DETECT_GOLD, -1)
+        || borg_class_spell_has_effect(spell, EF_SENSE_OBJECTS, -1)
+        || borg_class_spell_has_effect(spell, EF_DETECT_OBJECTS, -1);
+
+    if (borg_class_spell_has_effect(spell, EF_DETECT_VISIBLE_MONSTERS, -1)
+        && detects_objects) {
+        *rating     = 95;
+        *spell_enum = DETECTION;
+        return true;
+    }
+
+    if (borg_class_spell_has_effect(spell, EF_DETECT_TRAPS, -1)
+        && borg_class_spell_has_effect(spell, EF_DETECT_DOORS, -1)
+        && borg_class_spell_has_effect(spell, EF_DETECT_STAIRS, -1)) {
+        *rating     = 85;
+        *spell_enum = FIND_TRAPS_DOORS_STAIRS;
+        return true;
+    }
+
+    if (detects_objects) {
+        *rating     = 55;
+        *spell_enum = OBJECT_DETECTION;
+        return true;
+    }
+
+    if (borg_class_spell_has_effect(spell, EF_DETECT_VISIBLE_MONSTERS, -1)) {
+        *rating = 85;
+        *spell_enum
+            = borg_class_spell_has_effect(
+                  spell, EF_DETECT_INVISIBLE_MONSTERS, -1)
+            ? REVEAL_MONSTERS
+            : DETECT_MONSTERS;
+        return true;
+    }
+
+    if (borg_class_spell_has_effect(spell, EF_LIGHT_AREA, -1)
+        && borg_class_spell_has_effect(
+            spell, EF_SPHERE, PROJ_LIGHT_WEAK)) {
+        *rating     = 65;
+        *spell_enum = CALL_LIGHT;
+        return true;
+    }
+
+    if (borg_class_spell_has_effect(spell, EF_TIMED_INC, TMD_OPP_ACID)
+        && borg_class_spell_has_effect(spell, EF_TIMED_INC, TMD_OPP_ELEC)
+        && borg_class_spell_has_effect(spell, EF_TIMED_INC, TMD_OPP_FIRE)
+        && borg_class_spell_has_effect(spell, EF_TIMED_INC, TMD_OPP_COLD)
+        && borg_class_spell_has_effect(spell, EF_TIMED_INC, TMD_OPP_POIS)) {
+        *rating     = 90;
+        *spell_enum = RESISTANCE;
+        return true;
+    }
+    if (borg_class_spell_has_effect(spell, EF_TIMED_INC, TMD_OPP_FIRE)
+        && borg_class_spell_has_effect(spell, EF_TIMED_INC, TMD_OPP_COLD)) {
+        *rating     = 85;
+        *spell_enum = RESIST_HEAT_AND_COLD;
+        return true;
+    }
+
+    if (borg_class_spell_has_effect(spell, EF_HEAL_HP, -1)
+        && borg_class_spell_has_effect(spell, EF_CURE, TMD_AFRAID)) {
+        if (borg_class_spell_has_effect(spell, EF_TIMED_INC, TMD_SHERO)) {
+            *rating     = 75;
+            *spell_enum = BERSERK_STRENGTH;
+            return true;
+        }
+        if (borg_class_spell_has_effect(spell, EF_TIMED_INC, TMD_HERO)) {
+            *rating     = 80;
+            *spell_enum = HEROISM;
+            return true;
+        }
+    }
+
+    if (borg_class_spell_has_effect(
+            spell, EF_PROJECT_LOS_AWARE, PROJ_DISP_EVIL)
+        && borg_class_spell_has_effect(spell, EF_HEAL_HP, -1)
+        && borg_class_spell_has_effect(spell, EF_CURE, TMD_AFRAID)
+        && borg_class_spell_has_effect(spell, EF_CURE, TMD_POISONED)
+        && borg_class_spell_has_effect(spell, EF_CURE, TMD_STUN)
+        && borg_class_spell_has_effect(spell, EF_CURE, TMD_CUT)) {
+        *rating     = 85;
+        *spell_enum = HOLY_WORD;
+        return true;
+    }
+
+    if (borg_class_spell_has_effect(spell, EF_HEAL_HP, -1)) {
+        const struct effect *eff = spell->effect;
+        int healing = 0;
+
+        while (eff != NULL) {
+            if (eff->index == EF_HEAL_HP && eff->dice) {
+                healing = dice_evaluate(
+                    eff->dice, player->lev, AVERAGE, NULL);
+                break;
+            }
+            eff = eff->next;
+        }
+
+        if (healing > 0
+            && !borg_class_spell_has_effect(spell, EF_TIMED_INC, TMD_HERO)
+            && !borg_class_spell_has_effect(spell, EF_TIMED_INC, TMD_SHERO)) {
+            if (healing >= 100) {
+                *rating = 95;
+                *spell_enum = HEALING;
+            } else if (healing >= 45) {
+                *rating = 85;
+                *spell_enum = CURE_MORTAL_WOUNDS;
+            } else if (healing >= 27) {
+                *rating = 75;
+                *spell_enum = CURE_CRITICAL_WOUNDS;
+            } else if (healing >= 20) {
+                *rating = 65;
+                *spell_enum = CURE_SERIOUS_WOUNDS;
+            } else {
+                *rating = 65;
+                *spell_enum = MINOR_HEALING;
+            }
+            return true;
+        }
+    }
+
+    if (borg_class_spell_has_effect(spell, EF_RESTORE_STAT, STAT_STR)
+        && borg_class_spell_has_effect(spell, EF_RESTORE_STAT, STAT_INT)
+        && borg_class_spell_has_effect(spell, EF_RESTORE_STAT, STAT_WIS)
+        && borg_class_spell_has_effect(spell, EF_RESTORE_STAT, STAT_DEX)
+        && borg_class_spell_has_effect(spell, EF_RESTORE_STAT, STAT_CON)) {
+        *rating     = 75;
+        *spell_enum = RESTORATION;
+        return true;
+    }
+
+    if (borg_class_spell_has_effect(spell, EF_TOUCH, PROJ_KILL_DOOR)
+        && borg_class_spell_has_effect(spell, EF_TOUCH, PROJ_KILL_TRAP)) {
+        *rating     = 95;
+        *spell_enum = DISABLE_TRAPS_DESTROY_DOORS;
+        return true;
+    }
+
+    for (size_t i = 0; i < N_ELEMENTS(borg_spell_effect_ratings); i++) {
+        const uint16_t effect  = borg_spell_effect_ratings[i].effect;
+        const int      subtype = borg_spell_effect_ratings[i].subtype;
+        if (borg_class_spell_has_effect(spell, effect, subtype)) {
+            *rating     = borg_spell_effect_ratings[i].rating;
+            *spell_enum = borg_spell_effect_ratings[i].spell;
+            return true;
+        }
+    }
+
+    if (borg_class_spell_has_effect(spell, EF_TOUCH, PROJ_MAKE_DOOR)) {
+        *rating     = 65;
+        *spell_enum = DOOR_CREATION;
+        return true;
+    }
+
+    if (borg_class_spell_has_effect(spell, EF_RESTORE_EXP, -1)) {
+        *rating     = 75;
+        *spell_enum = REMEMBRANCE;
+        return true;
+    }
+    return false;
+}
+
+/*
  * initialize the spell data
  */
 static void borg_init_spell(borg_magic *spells, int spell_num)
 {
     borg_magic               *spell  = &spells[spell_num];
     const struct class_spell *cspell = spell_by_index(player, spell_num);
-    if (strcmp(cspell->name, borg_spell_ratings[spell_num].name)) {
-        borg_note(format("**STARTUP FAILURE** spell definition mismatch. "
-                         "<%s> not the same as <%s>",
-            cspell->name, borg_spell_ratings[spell_num].name));
-        borg_init_failure = true;
-        return;
-    }
-    spell->rating       = borg_spell_ratings[spell_num].rating;
-    spell->name         = borg_spell_ratings[spell_num].name;
-    spell->spell_enum   = borg_spell_ratings[spell_num].spell_enum;
+    const borg_spell_rating  *rating = borg_find_spell_rating(cspell->name);
+    uint8_t                   effect_rating;
+    enum borg_spells          effect_spell;
+    bool                      has_effect_rating
+        = !rating && borg_find_spell_effect_rating(
+                         cspell, &effect_rating, &effect_spell);
+
+    /* Spells the borg has no code for get no rating and are never cast */
+    spell->rating = rating ? rating->rating : (has_effect_rating ? effect_rating : 0);
+    spell->name         = cspell->name;
+    spell->spell_enum
+        = rating ? rating->spell_enum : (has_effect_rating ? effect_spell : NO_SPELL);
     spell->level        = cspell->slevel;
     spell->book_offset  = borg_get_book_offset(cspell->sidx);
     spell->effect_index = cspell->effect->index;
@@ -762,7 +1162,24 @@ static void borg_init_spell(borg_magic *spells, int spell_num)
     spell->sfail        = cspell->sfail;
     spell->status       = spell_okay_to_cast(player, spell_num);
     spell->times        = 0;
+    spell->probe_fail_rate = 100;
     spell->book         = cspell->bidx;
+    spell->target       = BORG_SPELL_TARGET_NONE;
+
+    if (spell_needs_aim(spell_num))
+        spell->target = BORG_SPELL_TARGET_AIM;
+    else if (borg_class_spell_has_effect(cspell, EF_IDENTIFY, -1))
+        spell->target = BORG_SPELL_TARGET_IDENTIFY;
+    else if (borg_class_spell_has_effect(cspell, EF_RECHARGE, -1))
+        spell->target = BORG_SPELL_TARGET_RECHARGE;
+    else if (borg_class_spell_has_effect(cspell, EF_BRAND_AMMO, -1))
+        spell->target = BORG_SPELL_TARGET_BRAND_AMMO;
+    else if (borg_class_spell_has_effect(cspell, EF_ENCHANT, ENCH_TOAC))
+        spell->target = BORG_SPELL_TARGET_ENCHANT_ARMOUR;
+    else if (borg_class_spell_has_effect(cspell, EF_ENCHANT, -1))
+        spell->target = BORG_SPELL_TARGET_ENCHANT_WEAPON;
+    else if (borg_class_spell_has_effect(cspell, EF_BANISH, -1))
+        spell->target = BORG_SPELL_TARGET_MONSTER_TYPE;
 }
 
 /*
@@ -770,38 +1187,63 @@ static void borg_init_spell(borg_magic *spells, int spell_num)
  */
 void borg_prepare_book_info(void)
 {
+    size_t n = 0;
+
     switch (player->class->cidx) {
     case CLASS_MAGE:
-        borg_spell_ratings = borg_spell_ratings_MAGE;
-        break;
-    case CLASS_DRUID:
-        borg_spell_ratings = borg_spell_ratings_DRUID;
-        break;
-    case CLASS_PRIEST:
-        borg_spell_ratings = borg_spell_ratings_PRIEST;
-        break;
-    case CLASS_NECROMANCER:
-        borg_spell_ratings = borg_spell_ratings_NECROMANCER;
-        break;
-    case CLASS_PALADIN:
-        borg_spell_ratings = borg_spell_ratings_PALADIN;
+        borg_add_rating_table(&n, borg_spell_ratings_MAGE,
+            N_ELEMENTS(borg_spell_ratings_MAGE));
+        borg_add_rating_table(&n, borg_spell_ratings_SHARED_FALLBACK,
+            N_ELEMENTS(borg_spell_ratings_SHARED_FALLBACK));
         break;
     case CLASS_ROGUE:
-        borg_spell_ratings = borg_spell_ratings_ROGUE;
+        borg_add_rating_table(&n, borg_spell_ratings_ROGUE,
+            N_ELEMENTS(borg_spell_ratings_ROGUE));
+        borg_add_rating_table(&n, borg_spell_ratings_MAGE,
+            N_ELEMENTS(borg_spell_ratings_MAGE));
+        borg_add_rating_table(&n, borg_spell_ratings_SHARED_FALLBACK,
+            N_ELEMENTS(borg_spell_ratings_SHARED_FALLBACK));
         break;
     case CLASS_RANGER:
-        borg_spell_ratings = borg_spell_ratings_RANGER;
+        borg_add_rating_table(&n, borg_spell_ratings_RANGER,
+            N_ELEMENTS(borg_spell_ratings_RANGER));
+        borg_add_rating_table(&n, borg_spell_ratings_MAGE,
+            N_ELEMENTS(borg_spell_ratings_MAGE));
+        borg_add_rating_table(&n, borg_spell_ratings_SHARED_FALLBACK,
+            N_ELEMENTS(borg_spell_ratings_SHARED_FALLBACK));
         break;
-    case CLASS_BLACKGUARD:
-        borg_spell_ratings = borg_spell_ratings_BLACKGUARD;
+    case CLASS_PRIEST:
+        borg_add_rating_table(&n, borg_spell_ratings_PRIEST,
+            N_ELEMENTS(borg_spell_ratings_PRIEST));
+        borg_add_rating_table(&n, borg_spell_ratings_PALADIN,
+            N_ELEMENTS(borg_spell_ratings_PALADIN));
+        borg_add_rating_table(&n, borg_spell_ratings_MAGE,
+            N_ELEMENTS(borg_spell_ratings_MAGE));
+        borg_add_rating_table(&n, borg_spell_ratings_SHARED_FALLBACK,
+            N_ELEMENTS(borg_spell_ratings_SHARED_FALLBACK));
+        break;
+    case CLASS_PALADIN:
+        borg_add_rating_table(&n, borg_spell_ratings_PALADIN,
+            N_ELEMENTS(borg_spell_ratings_PALADIN));
+        borg_add_rating_table(&n, borg_spell_ratings_PRIEST,
+            N_ELEMENTS(borg_spell_ratings_PRIEST));
+        borg_add_rating_table(&n, borg_spell_ratings_MAGE,
+            N_ELEMENTS(borg_spell_ratings_MAGE));
+        borg_add_rating_table(&n, borg_spell_ratings_SHARED_FALLBACK,
+            N_ELEMENTS(borg_spell_ratings_SHARED_FALLBACK));
         break;
     default:
-        borg_spell_ratings = NULL;
-        return;
+        break;
+    }
+    borg_rating_table_count = n;
+
+    if (borg_magics) {
+        mem_free(borg_magics);
+        borg_magics = NULL;
     }
 
-    if (borg_magics)
-        mem_free(borg_magics);
+    if (player->class->magic.total_spells == 0)
+        return;
 
     borg_magics
         = mem_zalloc(player->class->magic.total_spells * sizeof(borg_magic));

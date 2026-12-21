@@ -1,0 +1,32 @@
+name: Tests
+
+on:
+  push:
+    branches: [ master ]
+  pull_request:
+
+jobs:
+  tests:
+    name: Unit and integration tests
+    if: |
+      github.event_name == 'pull_request' ||
+      (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci]'))
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc cmake ninja-build libx11-dev
+
+      - name: Clone project
+        uses: actions/checkout@v6
+
+      - name: Build and run tests
+        env:
+          VERBOSE: 1
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_C_FLAGS="-Werror" \
+            -DSUPPORT_TEST_FRONTEND=ON
+          cmake --build build --parallel
+          cmake --build build --target alltests

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.7...3.26 FATAL_ERROR)
-project(Angband LANGUAGES C)
+project(gourmandoAngband LANGUAGES C)
 string(TOLOWER ${PROJECT_NAME} OUR_EXECUTABLE_NAME)
 
 # Append the custom modules to the search path.
@@ -126,7 +126,9 @@ if(SUPPORT_WINDOWS_FRONTEND)
         set(SUPPORT_SDL2_SOUND OFF)
     endif()
     # Set up the path for the source of the resource file.
-    string(CONCAT OUR_WINDOWS_RC src/win/ ${OUR_EXECUTABLE_NAME} .rc)
+    # The resource file keeps its upstream name, independent of the
+    # executable's name.
+    set(OUR_WINDOWS_RC src/win/angband.rc)
     # Enable compilation of resource files.
     enable_language(RC)
 endif()
@@ -161,7 +163,11 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/game")
 
 # Global compiler settings
 if(MSVC)
-    add_compile_options(/W4 /utf8)
+    add_compile_options(/W4 /utf-8)
+    if(CMAKE_C_COMPILER_ID STREQUAL "Clang")
+        # Some command handlers intentionally leave callback parameters unused.
+        add_compile_options(-Wno-unused-parameter)
+    endif()
 else()
     add_compile_options(-Wall -Wextra -pedantic -Wno-unused-parameter)
 endif()
@@ -531,6 +537,8 @@ if(NOT CMAKE_HOST_UNIX)
         if(ANGBAND_BUILD_ID MATCHES "^[ \t\n\r]*$")
             set(ANGBAND_BUILD_ID "")
         endif()
+    elseif(EXISTS "${CMAKE_SOURCE_DIR}/VERSION")
+        file(STRINGS "${CMAKE_SOURCE_DIR}/VERSION" ANGBAND_BUILD_ID LIMIT_COUNT 1)
     else()
         set(ANGBAND_BUILD_ID "")
     endif()

@@ -241,7 +241,7 @@ bool borg_flow_recover(int dist)
         return false;
 
     /* Mana for spell casters */
-    if (borg_primarily_caster()) {
+    if (borg_can_cast()) {
         if (borg.trait[BI_CURHP] > borg.trait[BI_MAXHP] / 3
             && ((borg.trait[BI_CURSP] > borg.trait[BI_MAXSP] / 4)
                 || borg.trait[BI_MAXSP] == 0)
@@ -403,6 +403,11 @@ bool borg_flow_vein(bool viewable, int nearness)
 
         /* Require line of sight if requested */
         if (viewable && !(ag->info & BORG_VIEW))
+            continue;
+
+        /* Skip veins that borg_play_step() would refuse to dig, otherwise
+         * the borg commits to them and loops without making progress */
+        if (!borg_can_dig(true, ag->feat))
             continue;
 
         /* Clear the flow codes */

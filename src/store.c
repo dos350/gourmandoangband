@@ -46,6 +46,56 @@
 
 static void store_maint(struct store *s);
 
+enum diner_offer {
+	DINER_OFFER_MEAL,
+	DINER_OFFER_MEAL_DEAL,
+	DINER_OFFER_SUPER_SIZE,
+	DINER_OFFER_INVALID
+};
+
+static enum diner_offer diner_menu_offer(const struct object *obj)
+{
+	if (obj->kind->tval != TV_FOOD)
+		return DINER_OFFER_INVALID;
+	if (obj->kind->sval == lookup_sval(TV_FOOD, "Ration of Food"))
+		return DINER_OFFER_MEAL;
+	if (obj->kind->sval == lookup_sval(TV_FOOD, "Hard Biscuit"))
+		return DINER_OFFER_MEAL_DEAL;
+	if (obj->kind->sval == lookup_sval(TV_FOOD, "Slime Mold"))
+		return DINER_OFFER_SUPER_SIZE;
+
+	return DINER_OFFER_INVALID;
+}
+
+const char *diner_offer_name(const struct object *obj)
+{
+	switch (diner_menu_offer(obj)) {
+	case DINER_OFFER_MEAL:
+		return "Mystery Meal (1-3 of one random food/mushroom)";
+	case DINER_OFFER_MEAL_DEAL:
+		return "Meal Deal (1-3 of one random food/mushroom; 1-3 random potions)";
+	case DINER_OFFER_SUPER_SIZE:
+		return "Super Size (1-6 of one random food/mushroom; 1-6 random potions)";
+	default:
+		return "Mystery Meal";
+	}
+}
+
+static int diner_offer_price(const struct object *obj)
+{
+	switch (diner_menu_offer(obj)) {
+	case DINER_OFFER_MEAL:
+		return DINER_MEAL_COST;
+	case DINER_OFFER_MEAL_DEAL:
+		return DINER_MEAL_DEAL_COST;
+	case DINER_OFFER_SUPER_SIZE:
+		return DINER_SUPER_SIZE_COST;
+	default:
+		return DINER_MEAL_COST;
+	}
+}
+
+
 /**
  * ------------------------------------------------------------------------
  * Constants and definitions
@@ -460,6 +510,20 @@ static const char *comment_accept[] =
 	"Taken!"
 };
 
+static const char *comment_diner[] =
+{
+	"Bon appetit!",
+	"Enjoy your mystery meal!",
+	"The cook grins. \"Don't ask what's in it.\"",
+	"Dig in!",
+	"The cook slides the plate over with a wink.",
+	"Chef's special! Eat up!",
+	"The cook murmurs, \"The trolls below will eat anything that doesn't eat them first.\"",
+	"A regular swears a dragon's hoard could buy this whole town a lifetime of meals.",
+	"Word from the road: the best meals are always found at the end of the worst journey.",
+	"A miner insists there's a cavern below where mushrooms grow as tall as a dwarf."
+};
+
 static const char *comment_good[] =
 {
 	"Cool!",
@@ -528,6 +592,9 @@ static bool store_will_buy(struct store *store, const struct object *obj)
 	/* Home accepts anything */
 	if (store->feat == FEAT_HOME) return true;
 
+	/* The diner only serves */
+	if (store->feat == FEAT_STORE_DINER) return false;
+
 	/* Ignore apparently worthless items, except no-selling {??} items */
 	if (object_value(obj, 1) <= 0 && !(OPT(player, birth_no_selling) &&
 									   tval_has_variable_power(obj) &&
@@ -588,6 +655,11 @@ int price_item(struct store *store, const struct object *obj,
 	}
 
 	proprietor = store->owner;
+
+	/* The diner charges a fixed price for each menu option. */
+	if (store->feat == FEAT_STORE_DINER) {
+		return store_buying ? 0 : diner_offer_price(obj);
+	}
 
 	/* Get the value of the stack of wands, or a single item */
 	if (tval_can_have_charges(obj)) {
@@ -796,7 +868,11 @@ void store_stock_list(struct store *store, struct object **list, int n)
 			/* If still possible, choose the first in order */
 			if (!possible)
 				continue;
-			else if (earlier_object(first, current, home))
+			else if (store->feat == FEAT_STORE_DINER) {
+				if (!first || diner_offer_price(current) <
+						diner_offer_price(first))
+					first = current;
+			} else if (earlier_object(first, current, home))
 				first = current;
 		}
 
@@ -1645,13 +1721,125 @@ int find_inven(const struct object *obj)
 
 
 /**
+ * Cook up a random food or potion for the Mystery Diner.
+ */
+static struct object *diner_make_random_item(int tval)
+{
+	struct object_kind *kind = NULL;
+	struct object *obj, *known_obj;
+	int i, n = 0;
+
+	/* Pick uniformly among all edible kinds, or potions when requested. */
+	for (i = 0; i < z_info->k_max; i++) {
+		struct object_kind *k = &k_info[i];
+
+		if (!k->name || (tval ?
+				k->tval != tval :
+				!(tval_is_food_k(k) || tval_is_mushroom_k(k))))
+			continue;
+		if (one_in_(++n)) kind = k;
+	}
+	if (!kind) return NULL;
+
+	obj = object_new();
+	object_prep(obj, kind, 0, RANDOMISE);
+
+	known_obj = object_new();
+	obj->known = known_obj;
+	obj->known->notice |= OBJ_NOTICE_ASSESSED;
+	object_set_base_known(player, obj);
+	obj->known->notice |= OBJ_NOTICE_ASSESSED;
+	player_know_object(player, obj);
+
+	return obj;
+}
+
+/**
+ * Cook a diner order, with additional random potions for larger options.
+ */
+static struct object *diner_make_meal(enum diner_offer offer,
+	struct object **potions)
+{
+	struct object *meal;
+	int potion_count = 0;
+
+	meal = diner_make_random_item(0);
+	if (!meal) return NULL;
+
+	meal->number = (offer == DINER_OFFER_SUPER_SIZE) ?
+		randint1(6) : randint1(3);
+	if (offer == DINER_OFFER_MEAL_DEAL)
+		potion_count = randint1(3);
+	else if (offer == DINER_OFFER_SUPER_SIZE)
+		potion_count = randint1(6);
+
+	while (potion_count--) {
+		struct object *potion = diner_make_random_item(TV_POTION);
+		struct object *current;
+
+		if (!potion) {
+			object_delete(NULL, NULL, &meal);
+			object_pile_free(NULL, NULL, *potions);
+			*potions = NULL;
+			return NULL;
+		}
+
+		for (current = *potions; current; current = current->next) {
+			if (object_mergeable(current, potion, OSTACK_PACK)) {
+				object_absorb(current->known, potion->known);
+				potion->known = NULL;
+				object_absorb(current, potion);
+				potion = NULL;
+				break;
+			}
+		}
+		if (potion)
+			pile_insert(potions, potion);
+	}
+
+	return meal;
+}
+
+static bool diner_can_carry(const struct object *meal,
+	const struct object *potions)
+{
+	int free_slots = z_info->pack_size - pack_slots_used(player);
+	const struct object *obj;
+
+	for (obj = meal; obj; obj = (obj == meal) ? potions : obj->next) {
+		int stack_capacity = 0;
+		int remaining;
+		int i;
+
+		for (i = 0; i < z_info->pack_size; i++) {
+			struct object *inven_obj = player->upkeep->inven[i];
+
+			if (inven_obj && object_stackable(inven_obj, obj, OSTACK_PACK))
+				stack_capacity += inven_obj->kind->base->max_stack -
+					inven_obj->number;
+		}
+
+		remaining = obj->number - stack_capacity;
+		if (remaining > 0) {
+			int slots = (remaining + obj->kind->base->max_stack - 1) /
+				obj->kind->base->max_stack;
+			if (slots > free_slots) return false;
+			free_slots -= slots;
+		}
+	}
+
+	return true;
+}
+
+/**
  * Buy the item with the given index from the current store's inventory.
  */
 void do_cmd_buy(struct command *cmd)
 {
 	int amt;
 
-	struct object *obj, *bought, *known_obj;
+	struct object *obj, *bought, *known_obj, *potions = NULL;
+	enum diner_offer offer = DINER_OFFER_INVALID;
 
 	char o_name[80];
 	int price;
@@ -1677,13 +1865,32 @@ void do_cmd_buy(struct command *cmd)
 		return;
 
 	/* Get desired object */
-	bought = object_new();
-	object_copy_amt(bought, obj, amt);
+	if (store->feat == FEAT_STORE_DINER) {
+		/* One diner order per purchase. */
+		amt = 1;
+		offer = diner_menu_offer(obj);
+		if (offer == DINER_OFFER_INVALID) {
+			msg("The cook cannot serve that menu item.");
+			return;
+		}
+		bought = diner_make_meal(offer, &potions);
+		if (!bought) {
+			msg("The cook has nothing to serve.");
+			return;
+		}
+	} else {
+		bought = object_new();
+		object_copy_amt(bought, obj, amt);
+	}
 
 	/* Ensure we have room */
-	if (bought->number > inven_carry_num(player, bought)) {
+	if ((store->feat == FEAT_STORE_DINER &&
+			!diner_can_carry(bought, potions)) ||
+			(store->feat != FEAT_STORE_DINER &&
+			bought->number > inven_carry_num(player, bought))) {
 		msg("You cannot carry that many items.");
 		object_delete(NULL, NULL, &bought);
+		object_pile_free(NULL, NULL, potions);
 		return;
 	}
 
@@ -1692,11 +1899,13 @@ void do_cmd_buy(struct command *cmd)
 		player);
 
 	/* Extract the price for the entire stack */
-	price = price_item(store, bought, false, bought->number);
+	price = price_item(store, (store->feat == FEAT_STORE_DINER) ? obj :
+		bought, false, bought->number);
 
 	if (price > player->au) {
 		msg("You cannot afford that purchase.");
 		object_delete(NULL, NULL, &bought);
+		object_pile_free(NULL, NULL, potions);
 		return;
 	}
 
@@ -1714,8 +1923,23 @@ void do_cmd_buy(struct command *cmd)
 		player);
 
 	/* Message */
-	if (one_in_(3)) msgt(MSG_STORE5, "%s", ONE_OF(comment_accept));
-	msg("You bought %s for %d gold.", o_name, price);
+	if (store->feat == FEAT_STORE_DINER) {
+		int potion_count = 0;
+		struct object *potion;
+
+		msgt(MSG_STORE5, "%s", ONE_OF(comment_diner));
+		for (potion = potions; potion; potion = potion->next)
+			potion_count += potion->number;
+		if (potion_count)
+			msg("You bought %s and %d random potions for %d gold.",
+				o_name, potion_count, price);
+		else
+			msg("You bought %s for %d gold.", o_name, price);
+	} else {
+		if (one_in_(3))
+			msgt(MSG_STORE5, "%s", ONE_OF(comment_accept));
+		msg("You bought %s for %d gold.", o_name, price);
+	}
 
 	/* Erase the inscription */
 	bought->note = 0;
@@ -1729,9 +1953,11 @@ void do_cmd_buy(struct command *cmd)
 		obj->pval -= bought->pval;
 
 	/* Make a known object */
-	known_obj = object_new();
-	object_copy(known_obj, obj->known);
-	bought->known = known_obj;
+	if (store->feat != FEAT_STORE_DINER) {
+		known_obj = object_new();
+		object_copy(known_obj, obj->known);
+		bought->known = known_obj;
+	}
 
 	/* Learn flavor, any effect and all the runes */
 	object_flavor_aware(player, bought);
@@ -1743,6 +1969,21 @@ void do_cmd_buy(struct command *cmd)
 
 	/* Give it to the player */
 	inven_carry(player, bought, true, true);
+
+	while (potions) {
+		struct object *potion = potions;
+
+		potions = potions->next;
+		potion->next = NULL;
+		potion->origin = ORIGIN_STORE;
+		object_flavor_aware(player, potion);
+		potion->known->effect = potion->effect;
+		while (!object_fully_known(potion)) {
+			object_learn_unknown_rune(player, potion);
+			player_know_object(player, potion);
+		}
+		inven_carry(player, potion, true, true);
+	}
 
 	/* Handle stuff */
 	handle_stuff(player);

@@ -1760,6 +1760,7 @@ int weight_remaining(struct player *p)
 	/* Weight limit based only on strength */
 	i = 60 * adj_str_wgt[p->state.stat_ind[STAT_STR]]
 		- p->upkeep->total_weight - 1;
+	if (player_has(p, PF_GOURMAND)) i -= GOURMAND_ENCUMBRANCE;
 
 	/* Return the result */
 	return (i);
@@ -1852,6 +1853,40 @@ static void calc_shapechange(struct player_state *state, bool vuln[ELEM_MAX],
 	}
 }
 
+int player_class_food_speed_modifier(struct player *p)
+{
+	bool fed = player_timed_grade_eq(p, TMD_FOOD, "Fed");
+	int modifier = p->class->speed;
+
+	if (pf_has(p->class->pflags, PF_GOURMAND)
+			&& (fed || player_timed_grade_eq(p, TMD_FOOD, "Full"))
+			&& (modifier < 0)) {
+		modifier = 0;
+	}
+
+	if (!fed) {
+		int excess = p->timed[TMD_FOOD] - PY_FOOD_FULL;
+		if ((excess > 0) && !p->timed[TMD_ATT_VAMP]) {
+			excess = (excess * 10) / (PY_FOOD_MAX - PY_FOOD_FULL);
+			modifier -= excess;
+		}
+	}
+
+	return modifier;
+}
+
+int player_timed_speed_modifier(const struct player *p)
+{
+	int modifier = 0;
+
+	if (p->timed[TMD_FAST] || p->timed[TMD_SPRINT]) modifier += 10;
+	if (p->timed[TMD_SLOW]) modifier -= 10;
+	if (p->timed[TMD_TERROR]) modifier += 10;
+	if (p->timed[TMD_STONESKIN]) modifier -= 5;
+
+	return modifier;
+}
+
 /**
  * Calculate the players current "state", taking into account
  * not only race/class intrinsics, but also objects being worn
@@ -1896,7 +1931,7 @@ void calc_bonuses(struct player *p, struct player_state *state, bool known_only,
 	memset(state, 0, sizeof *state);
 
 	/* Set various defaults */
-	state->speed = 110;
+	state->speed = 110 + player_class_food_speed_modifier(p);
 	state->num_blows = 100;
 
 	/* Extract race/class info */
@@ -2093,13 +2128,8 @@ void calc_bonuses(struct player *p, struct player_state *state, bool known_only,
 
 	/* Effects of food outside the "Fed" range */
 	if (!player_timed_grade_eq(p, TMD_FOOD, "Fed")) {
-		int excess = p->timed[TMD_FOOD] - PY_FOOD_FULL;
 		int lack = PY_FOOD_HUNGRY - p->timed[TMD_FOOD];
-		if ((excess > 0) && !p->timed[TMD_ATT_VAMP]) {
-			/* Scale to units 1/10 of the range and subtract from speed */
-			excess = (excess * 10) / (PY_FOOD_MAX - PY_FOOD_FULL);
-			state->speed -= excess;
-		} else if (lack > 0) {
+		if (lack > 0) {
 			/* Scale to units 1/20 of the range */
 			lack = (lack * 20) / PY_FOOD_HUNGRY;
 
@@ -2162,7 +2192,6 @@ void calc_bonuses(struct player *p, struct player_state *state, bool known_only,
 	}
 	if (p->timed[TMD_STONESKIN]) {
 		state->to_a += 40;
-		state->speed -= 5;
 	}
 	if (p->timed[TMD_HERO]) {
 		state->to_h += 12;
@@ -2173,17 +2202,9 @@ void calc_bonuses(struct player *p, struct player_state *state, bool known_only,
 		state->to_a -= 10;
 		adjust_skill_scale(&state->skills[SKILL_DEVICE], -1, 10, 0);
 	}
-	if (p->timed[TMD_FAST] || p->timed[TMD_SPRINT]) {
-		state->speed += 10;
-	}
-	if (p->timed[TMD_SLOW]) {
-		state->speed -= 10;
-	}
+	state->speed += player_timed_speed_modifier(p);
 	if (p->timed[TMD_SINFRA]) {
 		state->see_infra += 5;
-	}
-	if (p->timed[TMD_TERROR]) {
-		state->speed += 10;
 	}
 	for (i = 0; i < TMD_MAX; ++i) {
 		if (p->timed[i] && timed_effects[i].temp_resist != -1
@@ -2221,6 +2242,7 @@ void calc_bonuses(struct player *p, struct player_state *state, bool known_only,
 
 	/* Analyze weight */
 	j = p->upkeep->total_weight;
+	if (pf_has(state->pflags, PF_GOURMAND)) j += GOURMAND_ENCUMBRANCE;
 	i = weight_limit(state);
 	if (j > i / 2)
 		state->speed -= ((j - (i / 2)) / (i / 10));
@@ -2731,4 +2753,3 @@ void handle_stuff(struct player *p)
 	if (p->upkeep->update) update_stuff(p);
 	if (p->upkeep->redraw) redraw_stuff(p);
 }
-

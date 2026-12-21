@@ -116,25 +116,19 @@ static bool borg_heal(int danger)
         stats_needing_fix++;
 
     /* Special cases get a second vote */
-    if (borg.trait[BI_CLASS] == CLASS_MAGE && borg.trait[BI_ISFIXINT])
+    int spell_stat = borg_spell_stat();
+    if (spell_stat >= STAT_STR && spell_stat <= STAT_CON
+        && borg.trait[BI_ISFIXSTR + spell_stat])
         stats_needing_fix++;
-    if (borg.trait[BI_CLASS] == CLASS_PRIEST && borg.trait[BI_ISFIXWIS])
-        stats_needing_fix++;
-    if (borg.trait[BI_CLASS] == CLASS_DRUID && borg.trait[BI_ISFIXWIS])
-        stats_needing_fix++;
-    if (borg.trait[BI_CLASS] == CLASS_NECROMANCER && borg.trait[BI_ISFIXINT])
-        stats_needing_fix++;
-    if (borg.trait[BI_CLASS] == CLASS_WARRIOR && borg.trait[BI_ISFIXCON])
+    if (CLASS_IS_FIGHTER(borg.trait[BI_CLASS]) && borg.trait[BI_ISFIXCON])
         stats_needing_fix++;
     if (borg.trait[BI_MAXHP] <= 850 && borg.trait[BI_ISFIXCON])
         stats_needing_fix++;
     if (borg.trait[BI_MAXHP] <= 700 && borg.trait[BI_ISFIXCON])
         stats_needing_fix += 3;
-    if (borg.trait[BI_CLASS] == CLASS_PRIEST && borg.trait[BI_MAXSP] < 100
-        && borg.trait[BI_ISFIXWIS])
-        stats_needing_fix += 5;
-    if (borg.trait[BI_CLASS] == CLASS_MAGE && borg.trait[BI_MAXSP] < 100
-        && borg.trait[BI_ISFIXINT])
+    if (spell_stat >= STAT_STR && spell_stat <= STAT_CON
+        && borg.trait[BI_MAXSP] < 100
+        && borg.trait[BI_ISFIXSTR + spell_stat])
         stats_needing_fix += 5;
 
     /* Heal when confused. This is deadly. */
@@ -158,6 +152,9 @@ static bool borg_heal(int danger)
                 || borg_quaff_potion(sv_potion_cure_serious)
                 || borg_quaff_crit(false)
                 || borg_quaff_potion(sv_potion_healing)
+                || borg_spell(CURE_SERIOUS_WOUNDS)
+                || borg_spell(CURE_CRITICAL_WOUNDS)
+                || borg_spell(CURE_MORTAL_WOUNDS)
                 || borg_use_staff_fail(sv_staff_healing)
                 || borg_activate_item(act_cure_confusion)
                 || borg_use_staff_fail(sv_staff_curing))) {
@@ -213,13 +210,16 @@ static bool borg_heal(int danger)
             return true;
         }
         /* Warriors with ESP won't need it so quickly */
-        if (!(borg.trait[BI_CLASS] == CLASS_WARRIOR
+        if (!(CLASS_IS_FIGHTER(borg.trait[BI_CLASS])
                 && borg.trait[BI_CURHP] > borg.trait[BI_MAXHP] / 4
                 && borg.trait[BI_ESP])) {
             if (borg_eat(TV_MUSHROOM, sv_mush_fast_recovery)
                 || borg_quaff_potion(sv_potion_cure_light)
                 || borg_quaff_potion(sv_potion_cure_serious)
                 || borg_quaff_crit(true)
+                || borg_spell(CURE_SERIOUS_WOUNDS)
+                || borg_spell(CURE_CRITICAL_WOUNDS)
+                || borg_spell(CURE_MORTAL_WOUNDS)
                 || borg_use_staff_fail(sv_staff_healing)
                 || borg_use_staff_fail(sv_staff_curing)
                 || borg_quaff_potion(sv_potion_healing)) {
@@ -350,6 +350,18 @@ static bool borg_heal(int danger)
             && !borg.trait[BI_ISPOISONED] && !borg.trait[BI_ISCUT]))
         return false;
 
+    /* Prefer the smallest live healing spell that covers the current wounds.
+     * This preserves the combat thresholds while avoiding fixed enum aliases
+     * that may not represent this class's live spell record.
+     */
+    int live_healing_entry = borg_choose_healing_spell_entry(hp_down, allow_fail);
+    if (live_healing_entry >= 0) {
+        if (borg_spell_by_index(live_healing_entry)) {
+            borg_note("# Healing with exact live spell record.");
+            return true;
+        }
+    }
+
     /* Cure light Wounds (2d10) */
     if (pct_down >= 30 && (pct_down <= 40 || borg.trait[BI_CLEVEL] < 10)
         && ((danger) < borg.trait[BI_CURHP] + clw_heal)
@@ -364,7 +376,8 @@ static bool borg_heal(int danger)
     if (pct_down >= 40 && (pct_down <= 50 || borg.trait[BI_CLEVEL] < 20)
         && ((danger) < borg.trait[BI_CURHP] + csw_heal)
         && (csw_heal > danger / 3) && /* No rope-a-doping */
-        (borg_quaff_potion(sv_potion_cure_serious)
+        (borg_spell_fail(CURE_SERIOUS_WOUNDS, allow_fail)
+            || borg_quaff_potion(sv_potion_cure_serious)
             || borg_activate_item(act_cure_serious))) {
         borg_note("# Healing Level 2.");
         return true;
@@ -374,8 +387,18 @@ static bool borg_heal(int danger)
     if (pct_down >= 50 && pct_down <= 55
         && ((danger) < borg.trait[BI_CURHP] + ccw_heal)
         && (ccw_heal > danger / 3) && /* No rope-a-doping */
-        (borg_activate_item(act_cure_critical) || borg_quaff_crit(false))) {
+        (borg_spell_fail(CURE_CRITICAL_WOUNDS, allow_fail)
+            || borg_activate_item(act_cure_critical)
+            || borg_quaff_crit(false))) {
         borg_note("# Healing Level 3.");
+        return true;
+    }
+
+    /* Cure Mortal Wounds */
+    if (pct_down >= 55 && danger < borg.trait[BI_CURHP] + cmw_heal
+        && cmw_heal > danger / 3
+        && borg_spell_fail(CURE_MORTAL_WOUNDS, allow_fail)) {
+        borg_note("# Healing Level 4.");
         return true;
     }
 
@@ -549,6 +572,8 @@ static bool borg_heal(int danger)
         borg.trait[BI_CURSP] = borg.trait[BI_MAXSP];
 
         if (borg_spell(CURE_POISON) || borg_spell(HERBAL_CURING)
+            || borg_spell(CURE_CRITICAL_WOUNDS)
+            || borg_spell(CURE_MORTAL_WOUNDS)
             || borg_spell(HOLY_WORD) || borg_spell(HEALING)) {
             /* verify use of spell */
             /* borg_keypress('y'); */
@@ -577,7 +602,8 @@ static bool borg_heal(int danger)
         if (borg.trait[BI_CURHP] < borg.trait[BI_MAXHP] / 20
             && (borg_quaff_potion(sv_potion_star_healing)
                 || borg_quaff_potion(sv_potion_life)
-                || borg_quaff_potion(sv_potion_healing))) {
+                || borg_quaff_potion(sv_potion_healing)
+                || borg_spell(CURE_MORTAL_WOUNDS))) {
             borg_note("# Healing. Curing section.");
             return true;
         }
@@ -599,7 +625,10 @@ static bool borg_heal(int danger)
     if (borg.trait[BI_ISCUT]
         && (borg.trait[BI_CURHP] < borg.trait[BI_MAXHP] / 3
             || randint0(100) < 20)) {
-        if (borg_quaff_potion(sv_potion_cure_serious)
+        if (borg_spell(CURE_SERIOUS_WOUNDS)
+            || borg_spell(CURE_CRITICAL_WOUNDS)
+            || borg_spell(CURE_MORTAL_WOUNDS)
+            || borg_quaff_potion(sv_potion_cure_serious)
             || borg_quaff_potion(sv_potion_cure_light)
             || borg_quaff_crit(borg.trait[BI_CURHP] < 10)
             || borg_spell(MINOR_HEALING)
@@ -638,7 +667,10 @@ static bool borg_heal(int danger)
         }
 
         /* Cast a spell, go into negative mana */
-        if (borg_spell(MINOR_HEALING)) {
+        if (borg_spell(CURE_SERIOUS_WOUNDS)
+            || borg_spell(CURE_CRITICAL_WOUNDS)
+            || borg_spell(CURE_MORTAL_WOUNDS)
+            || borg_spell(MINOR_HEALING)) {
             /* verify use of spell */
             /* borg_keypress('y'); */
 
@@ -1232,8 +1264,9 @@ bool borg_caution(void)
         }
     }
 
-    /* Prevent starvation */
-    if (borg.trait[BI_ISWEAK]) {
+    /* Prevent starvation before there is no time left to find food. */
+    if (borg.trait[BI_ISWEAK]
+        || (borg.trait[BI_ISHUNGRY] && !borg.trait[BI_FOOD])) {
         /* Attempt to satisfy hunger */
         if (borg_eat_food_any() || borg_spell(REMOVE_HUNGER)
             || borg_spell(HERBAL_CURING)) {
@@ -1241,10 +1274,12 @@ bool borg_caution(void)
             return true;
         }
 
-        /* Try to restore mana then cast the spell next round */
-        if (borg_quaff_potion(sv_potion_restore_mana)
-            || borg_activate_item(act_restore_mana))
-            return true;
+        if (borg.trait[BI_ISWEAK]) {
+            /* Try to restore mana then cast the spell next round */
+            if (borg_quaff_potion(sv_potion_restore_mana)
+                || borg_activate_item(act_restore_mana))
+                return true;
+        }
 
         /* Flee for food */
         if (borg.trait[BI_CDEPTH]) {
@@ -1311,8 +1346,8 @@ bool borg_caution(void)
             if (ag->kill)
                 continue;
 
-            /* skip the closer ones */
-            if (b_j >= j)
+            /* skip the farther ones */
+            if (b_j != -1 && b_j <= j)
                 continue;
 
             /* track it */
@@ -1333,8 +1368,8 @@ bool borg_caution(void)
             if (ag->kill)
                 continue;
 
-            /* skip the closer ones */
-            if (b_m >= m)
+            /* skip the farther ones */
+            if (b_m != -1 && b_m <= m)
                 continue;
 
             /* track it */
@@ -1409,8 +1444,11 @@ bool borg_caution(void)
             }
         }
 
-        /* If you are next to steps of the down stairs go for it */
-        if (b_m <= 2 && b_m != -1) {
+        /*
+         * If you are next to steps of the down stairs go for it, unless the
+         * up stairs are as close; heading for both makes the borg oscillate.
+         */
+        if (b_m <= 2 && b_m != -1 && (b_j == -1 || b_m < b_j || b_j > 2)) {
             borg.status.desperate = true;
             if (borg_flow_stair_more(GOAL_FLEE, false, false)) {
                 /* Note */
@@ -1876,12 +1914,13 @@ bool borg_caution(void)
     /* Cure fear when afraid */
     if ((borg.trait[BI_ISAFRAID] && !borg.trait[BI_CRSFEAR])
         && (randint0(100) < 70
-            || (borg.trait[BI_CLASS] == CLASS_WARRIOR
+            || (CLASS_IS_FIGHTER(borg.trait[BI_CLASS])
                 && borg.trait[BI_AMISSILES] <= 0))) {
         if (borg_eat(TV_MUSHROOM, sv_mush_cure_mind)
             || borg_quaff_potion(sv_potion_boldness)
             || borg_quaff_potion(sv_potion_heroism)
             || borg_quaff_potion(sv_potion_berserk)
+            || borg_spell_fail(REMOVE_FEAR, 25)
             || borg_spell_fail(BERSERK_STRENGTH, 25) || /* berserk */
             borg_spell_fail(HEROISM, 25) || /* hero */
             borg_activate_item(act_cure_paranoia)
@@ -1988,7 +2027,7 @@ bool borg_caution(void)
     if (borg.goal.recalling && (pos_danger > borg.avoidance * 2)) {
         if (!borg.trait[BI_ISCONFUSED] && !borg.trait[BI_ISBLIND]
             && borg.trait[BI_MAXSP] > 60
-            && borg.trait[BI_CURSP] < (borg.trait[BI_CURSP] / 4)
+            && borg.trait[BI_CURSP] < (borg.trait[BI_MAXSP] / 4)
             && (borg_quaff_potion(sv_potion_restore_mana)
                 || borg_activate_item(act_restore_mana))) {
             borg_note("# Buying time waiting for Recall.(1)");

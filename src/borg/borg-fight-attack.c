@@ -185,8 +185,7 @@ static int borg_thrust_damage_one(int i)
         chance += 10;
 
     /* Mages with Mana do not get that bonus, they should cast */
-    if ((borg.trait[BI_CLASS] == CLASS_MAGE
-            || borg.trait[BI_CLASS] == CLASS_NECROMANCER)
+    if (borg.trait[BI_CLASS] == CLASS_MAGE
         && borg.trait[BI_CURSP] > 1)
         chance -= 10;
 
@@ -204,8 +203,7 @@ static int borg_thrust_damage_one(int i)
     /*
      * Reduce the damage if a mage, they should not melee if they can avoid it
      */
-    if ((borg.trait[BI_CLASS] == CLASS_MAGE
-            || borg.trait[BI_CLASS] == CLASS_NECROMANCER)
+    if (borg.trait[BI_CLASS] == CLASS_MAGE
         && borg.trait[BI_MAXCLEVEL] < 40 && borg.trait[BI_CURSP] > 1)
         dam = (dam * 8 / 10) + 1;
 
@@ -947,6 +945,21 @@ static int borg_launch_damage_one(int i, int dam, int typ, int ammo_location)
         p2 = borg_danger_one_kill(borg.c.y, borg.c.x, 1, i, true, true);
         borg_confuse_spell = false;
         dam                = (p1 - p2);
+        break;
+
+    case BORG_ATTACK_OLD_HOLD:
+        dam = 0;
+        if (rf_has(r_ptr->flags, RF_NO_HOLD))
+            break;
+        if (kill->held || !kill->awake)
+            break;
+        dam = -999;
+        borg_hold_spell = false;
+        p1 = borg_danger_one_kill(borg.c.y, borg.c.x, 1, i, true, true);
+        borg_hold_spell = true;
+        p2 = borg_danger_one_kill(borg.c.y, borg.c.x, 1, i, true, true);
+        borg_hold_spell = false;
+        dam = p1 - p2;
         break;
 
     case BORG_ATTACK_TURN_ALL:
@@ -2088,7 +2101,7 @@ int borg_attack_aux_launch(void)
 
     /* No firing while blind, confused, or hallucinating */
     if (borg.trait[BI_ISBLIND] || borg.trait[BI_ISCONFUSED]
-        || borg.trait[BI_ISIMAGE])
+        || borg.trait[BI_ISIMAGE] || no_light(player))
         return 0;
 
     /* Scan the quiver */
@@ -2354,7 +2367,7 @@ static int borg_attack_aux_object(void)
 
     /* No firing while blind, confused, or hallucinating */
     if (borg.trait[BI_ISBLIND] || borg.trait[BI_ISCONFUSED]
-        || borg.trait[BI_ISIMAGE])
+        || borg.trait[BI_ISIMAGE] || no_light(player))
         return 0;
 
     /* Choose optimal location */
@@ -2393,17 +2406,15 @@ int borg_attack_aux_spell_bolt(const enum borg_spells spell, int rad, int dam,
     int typ, int max_range, bool is_arc)
 {
     int b_n;
-    int penalty = 0;
 
     /* No firing while blind, confused, or hallucinating */
     if (borg.trait[BI_ISBLIND] || borg.trait[BI_ISCONFUSED]
-        || borg.trait[BI_ISIMAGE])
+        || borg.trait[BI_ISIMAGE] || no_light(player))
         return 0;
 
     /* Paranoia */
     if (borg_simulate
-        && ((borg.trait[BI_CLASS] != CLASS_MAGE
-                && borg.trait[BI_CLASS] != CLASS_NECROMANCER)
+        && (borg.trait[BI_CLASS] != CLASS_MAGE
             && borg.trait[BI_CLEVEL] <= 2)
         && (randint0(100) < 1))
         return 0;
@@ -2430,19 +2441,11 @@ int borg_attack_aux_spell_bolt(const enum borg_spells spell, int rad, int dam,
     case CLASS_MAGE:
         primary_spell_for_class = MAGIC_MISSILE;
         break;
-    case CLASS_DRUID:
-        primary_spell_for_class = STINKING_CLOUD;
-        break;
     case CLASS_PRIEST:
+    case CLASS_PALADIN:
         primary_spell_for_class = ORB_OF_DRAINING;
         break;
-    case CLASS_NECROMANCER:
-        primary_spell_for_class = NETHER_BOLT;
-        break;
-    case CLASS_PALADIN:
-    case CLASS_ROGUE:
-    case CLASS_RANGER:
-    case CLASS_BLACKGUARD:
+    default:
         break;
     }
 
@@ -2474,29 +2477,8 @@ int borg_attack_aux_spell_bolt(const enum borg_spells spell, int rad, int dam,
             b_n = b_n - (spell_power * 5);
     }
 
-    /* Really penalize use of mana needed for final teleport */
-    switch (borg.trait[BI_CLASS]) {
-    case CLASS_MAGE:
-        penalty = 6;
-        break;
-    case CLASS_RANGER:
-        penalty = 22;
-        break;
-    case CLASS_ROGUE:
-        penalty = 20;
-        break;
-    case CLASS_PRIEST:
-        penalty = 8;
-        break;
-    case CLASS_PALADIN:
-        penalty = 20;
-        break;
-    case CLASS_NECROMANCER:
-        penalty = 10;
-        break;
-    }
     if ((borg.trait[BI_MAXSP] > 30)
-        && (borg.trait[BI_CURSP] - spell_power < penalty))
+        && (borg.trait[BI_CURSP] - spell_power < borg_get_mana_reserve()))
         b_n = b_n - (spell_power * 750);
 
     /* Simulation */
@@ -2537,7 +2519,7 @@ static int borg_attack_aux_spell_bolt_reserve(
 
     /* No firing while blind, confused, or hallucinating */
     if (borg.trait[BI_ISBLIND] || borg.trait[BI_ISCONFUSED]
-        || borg.trait[BI_ISIMAGE])
+        || borg.trait[BI_ISIMAGE] || no_light(player))
         return 0;
 
     /* Not if low on food */
@@ -2645,14 +2627,13 @@ static int borg_attack_aux_spell_bolt_reserve(
  *  Simulate/Apply the optimal result of using a "dispel" attack spell
  */
 static int borg_attack_aux_spell_dispel(
-    const enum borg_spells spell, int dam, int typ)
+    const enum borg_spells spell, int dam, int typ, int max_range)
 {
     int b_n;
-    int penalty = 0;
 
     /* No firing while blind, confused, or hallucinating */
     if (borg.trait[BI_ISBLIND] || borg.trait[BI_ISCONFUSED]
-        || borg.trait[BI_ISIMAGE])
+        || borg.trait[BI_ISIMAGE] || no_light(player))
         return 0;
 
     /* Not if low on food */
@@ -2671,7 +2652,7 @@ static int borg_attack_aux_spell_dispel(
         return 0;
 
     /* Choose optimal location--radius defined as 10 */
-    b_n             = borg_launch_bolt(10, dam, typ, z_info->max_range, 0);
+    b_n             = borg_launch_bolt(10, dam, typ, max_range, 0);
 
     int spell_power = borg_get_spell_power(spell);
 
@@ -2686,34 +2667,8 @@ static int borg_attack_aux_spell_dispel(
     if (borg.trait[BI_CURSP] - spell_power < borg.trait[BI_MAXSP] / 3)
         b_n = b_n - (spell_power * 5);
 
-    /* Really penalize use of mana needed for final teleport */
-    switch (borg.trait[BI_CLASS]) {
-    case CLASS_MAGE:
-        penalty = 6;
-        break;
-    case CLASS_RANGER:
-        penalty = 22;
-        break;
-    case CLASS_ROGUE:
-        penalty = 20;
-        break;
-    case CLASS_PRIEST:
-        penalty = 8;
-        break;
-    case CLASS_PALADIN:
-        penalty = 20;
-        break;
-    case CLASS_NECROMANCER:
-        penalty = 10;
-        break;
-    }
     if ((borg.trait[BI_MAXSP] > 30)
-        && (borg.trait[BI_CURSP] - spell_power < penalty))
-        b_n = b_n - (spell_power * 750);
-
-    /* Really penalize use of mana needed for final teleport */
-    /* (6 pts for mage) */
-    if ((borg.trait[BI_MAXSP] > 30) && (borg.trait[BI_CURSP] - spell_power) < 6)
+        && (borg.trait[BI_CURSP] - spell_power < borg_get_mana_reserve()))
         b_n = b_n - (spell_power * 750);
 
     /* never tap if we previously missed a tap */
@@ -2743,7 +2698,7 @@ static int borg_attack_aux_staff_dispel(int sval, int rad, int dam, int typ)
 
     /* No firing while blind, confused, or hallucinating */
     if (borg.trait[BI_ISBLIND] || borg.trait[BI_ISCONFUSED]
-        || borg.trait[BI_ISIMAGE])
+        || borg.trait[BI_ISIMAGE] || no_light(player))
         return 0;
 
     /* Paranoia */
@@ -2778,9 +2733,9 @@ static int borg_attack_aux_rod_bolt(int sval, int rad, int dam, int typ)
 {
     int b_n;
 
-    /* No firing while blind, confused, or hallucinating */
+    /* No aimed attacks without a visible target. */
     if (borg.trait[BI_ISBLIND] || borg.trait[BI_ISCONFUSED]
-        || borg.trait[BI_ISIMAGE])
+        || borg.trait[BI_ISIMAGE] || no_light(player))
         return 0;
 
     /* Paranoia */
@@ -2825,9 +2780,9 @@ static int borg_attack_aux_wand_bolt(
 
     int b_n;
 
-    /* No firing while blind, confused, or hallucinating */
+    /* No aimed attacks without a visible target. */
     if (borg.trait[BI_ISBLIND] || borg.trait[BI_ISCONFUSED]
-        || borg.trait[BI_ISIMAGE])
+        || borg.trait[BI_ISIMAGE] || no_light(player))
         return 0;
 
     /* Dont use wands in town, charges are too spendy */
@@ -2911,9 +2866,9 @@ static int borg_attack_aux_wand_bolt_unknown(int dam, int typ)
     int b_i = -1;
     int b_n;
 
-    /* No firing while blind, confused, or hallucinating */
+    /* No aimed attacks without a visible target. */
     if (borg.trait[BI_ISBLIND] || borg.trait[BI_ISCONFUSED]
-        || borg.trait[BI_ISIMAGE])
+        || borg.trait[BI_ISIMAGE] || no_light(player))
         return 0;
 
     /* Paranoia */
@@ -2979,9 +2934,9 @@ static int borg_attack_aux_rod_bolt_unknown(int dam, int typ)
     int b_i = -1;
     int b_n;
 
-    /* No firing while blind, confused, or hallucinating */
+    /* No aimed attacks without a visible target. */
     if (borg.trait[BI_ISBLIND] || borg.trait[BI_ISCONFUSED]
-        || borg.trait[BI_ISIMAGE])
+        || borg.trait[BI_ISIMAGE] || no_light(player))
         return 0;
 
     /* Paranoia */
@@ -3050,9 +3005,9 @@ static int borg_attack_aux_activation(
 {
     int b_n;
 
-    /* No firing while blind, confused, or hallucinating */
+    /* No aimed attacks without a visible target. */
     if (borg.trait[BI_ISBLIND] || borg.trait[BI_ISCONFUSED]
-        || borg.trait[BI_ISIMAGE])
+        || borg.trait[BI_ISIMAGE] || (aim && no_light(player)))
         return 0;
 
     /* Paranoia */
@@ -3096,9 +3051,9 @@ static int borg_attack_aux_ring(int ring_name, int rad, int dam, int typ)
 {
     int b_n;
 
-    /* No firing while blind, confused, or hallucinating */
+    /* No aimed attacks without a visible target. */
     if (borg.trait[BI_ISBLIND] || borg.trait[BI_ISCONFUSED]
-        || borg.trait[BI_ISIMAGE])
+        || borg.trait[BI_ISIMAGE] || no_light(player))
         return 0;
 
     /* Paranoia */
@@ -3137,9 +3092,9 @@ static int borg_attack_aux_dragon(
 {
     int b_n;
 
-    /* No firing while blind, confused, or hallucinating */
+    /* No aimed attacks without a visible target. */
     if (borg.trait[BI_ISBLIND] || borg.trait[BI_ISCONFUSED]
-        || borg.trait[BI_ISIMAGE])
+        || borg.trait[BI_ISIMAGE] || no_light(player))
         return 0;
 
     /* Paranoia */
@@ -3818,10 +3773,16 @@ int borg_calculate_attack_effectiveness(int attack_type)
         return (borg_attack_aux_spell_bolt(CONFUSE_MONSTER, rad, dam,
             BORG_ATTACK_OLD_CONF, z_info->max_range, false));
 
+    case BF_SPELL_HOLD_MONSTER:
+        rad = 0;
+        dam = 10;
+        return (borg_attack_aux_spell_bolt(
+            HOLD_MONSTER, rad, dam, BORG_ATTACK_OLD_HOLD, z_info->max_range, false));
+
     case BF_SPELL_SLEEP_III:
         dam = 10;
         return (borg_attack_aux_spell_dispel(
-            MASS_SLEEP, dam, BORG_ATTACK_OLD_SLEEP));
+            MASS_SLEEP, dam, BORG_ATTACK_OLD_SLEEP, z_info->max_range));
 
     /* Spell -- magic missile */
     case BF_SPELL_MAGIC_MISSILE:
@@ -3840,7 +3801,7 @@ int borg_calculate_attack_effectiveness(int attack_type)
     /* Spell -- cold bolt */
     case BF_SPELL_COLD_BOLT:
         rad = 0;
-        dam = ((((borg.trait[BI_CLEVEL] - 5) / 3) + 6) * (8 + 1)) / 2;
+        dam = ((((borg.trait[BI_CLEVEL] - 5) / 4) + 5) * (8 + 1)) / 2;
         return (borg_attack_aux_spell_bolt(
             FROST_BOLT, rad, dam, BORG_ATTACK_COLD, z_info->max_range, false));
 
@@ -3868,15 +3829,16 @@ int borg_calculate_attack_effectiveness(int attack_type)
     /* Spell -- fire ball */
     case BF_SPELL_FIRE_BALL:
         rad = 2;
-        dam = (borg.trait[BI_CLEVEL] * 2);
-        return (borg_attack_aux_spell_bolt(
-            FIRE_BALL, rad, dam, BORG_ATTACK_FIRE, z_info->max_range, false));
+        dam = (borg.trait[BI_CLEVEL] + 55);
+        return (borg_attack_aux_spell_bolt(FIRE_BALL, rad, dam,
+            BORG_ATTACK_FIRE, z_info->max_range, false));
 
-    /* Spell -- Ice Storm */
+    /* Spell -- Ice Storm (an aimed radius-3 ball in this fork) */
     case BF_SPELL_COLD_STORM:
-        dam = (3 * ((borg.trait[BI_CLEVEL] * 3) + 1)) / 2;
-        return (borg_attack_aux_spell_dispel(
-            ICE_STORM, dam, BORG_ATTACK_ICE));
+        rad = 3;
+        dam = (borg.trait[BI_CLEVEL] * 2) + 50;
+        return (borg_attack_aux_spell_bolt(ICE_STORM, rad, dam,
+            BORG_ATTACK_ICE, z_info->max_range, false));
 
     /* Spell -- Meteor Swarm */
     case BF_SPELL_METEOR_SWARM:
@@ -3919,7 +3881,10 @@ int borg_calculate_attack_effectiveness(int attack_type)
     /* Prayer -- orb of draining */
     case BF_PRAYER_HOLY_ORB_BALL:
         rad = ((borg.trait[BI_CLEVEL] >= 30) ? 3 : 2);
-        dam = ((borg.trait[BI_CLEVEL] * 3) / 2) + (3 * (6 + 1)) / 2;
+        if (borg.trait[BI_CLASS] == CLASS_PALADIN)
+            dam = ((borg.trait[BI_CLEVEL] * 5) / 4) + (3 * (6 + 1)) / 2;
+        else
+            dam = ((borg.trait[BI_CLEVEL] * 3) / 2) + (3 * (6 + 1)) / 2;
         return (borg_attack_aux_spell_bolt(ORB_OF_DRAINING, rad, dam,
             BORG_ATTACK_HOLY_ORB, z_info->max_range, false));
 
@@ -3936,21 +3901,31 @@ int borg_calculate_attack_effectiveness(int attack_type)
 
     /* Prayer -- Dispel Undead */
     case BF_PRAYER_DISP_UNDEAD:
-        dam = (((borg.trait[BI_CLEVEL] * 5) + 1) / 2);
+        dam = borg.trait[BI_CLEVEL] * 3;
         return (borg_attack_aux_spell_dispel(
-            DISPEL_UNDEAD, dam, BORG_ATTACK_DISP_UNDEAD));
+            DISPEL_UNDEAD, dam, BORG_ATTACK_DISP_UNDEAD, z_info->max_range));
+
+    case BF_PRAYER_TURN_UNDEAD:
+        dam = borg.trait[BI_CLEVEL];
+        return (borg_attack_aux_spell_dispel(
+            TURN_UNDEAD, dam, BORG_ATTACK_TURN_UNDEAD, z_info->max_range));
+
+    case BF_PRAYER_SANCTUARY:
+        dam = borg.trait[BI_CLEVEL] * 10 + 500;
+        return (borg_attack_aux_spell_dispel(
+            SANCTUARY, dam, BORG_ATTACK_OLD_SLEEP, 1));
 
     /* Prayer -- Dispel Evil */
     case BF_PRAYER_DISP_EVIL:
-        dam = (((borg.trait[BI_CLEVEL] * 5) + 1) / 2);
+        dam = borg.trait[BI_CLEVEL] * 3;
         return (borg_attack_aux_spell_dispel(
-            DISPEL_EVIL, dam, BORG_ATTACK_DISP_EVIL));
+            DISPEL_EVIL, dam, BORG_ATTACK_DISP_EVIL, z_info->max_range));
 
     /* Prayer -- Dispel Undead */
     case BF_PRAYER_DISP_SPIRITS:
         dam = (100);
         return (borg_attack_aux_spell_dispel(
-            BANISH_SPIRITS, dam, BORG_ATTACK_DISP_SPIRITS));
+            BANISH_SPIRITS, dam, BORG_ATTACK_DISP_SPIRITS, z_info->max_range));
 
     /* Prayer -- Banishment (teleport evil away)*/
     /* This is a defense spell:  done in borg_defense() */
@@ -3965,13 +3940,13 @@ int borg_calculate_attack_effectiveness(int attack_type)
         {
             dam = ((borg.trait[BI_CLEVEL] * 10));
             return (borg_attack_aux_spell_dispel(
-                HOLY_WORD, dam, BORG_ATTACK_DISP_EVIL));
+                HOLY_WORD, dam, BORG_ATTACK_DISP_EVIL, z_info->max_range));
         } else /* If he is not wounded don't cast this, use Disp Evil instead.
                 */
         {
             dam = ((borg.trait[BI_CLEVEL] * 3) / 2) - 50;
             return (borg_attack_aux_spell_dispel(
-                DISPEL_EVIL, dam, BORG_ATTACK_DISP_EVIL));
+                DISPEL_EVIL, dam, BORG_ATTACK_DISP_EVIL, z_info->max_range));
         }
 
     /* Prayer -- Annihilate */
@@ -4067,7 +4042,7 @@ int borg_calculate_attack_effectiveness(int attack_type)
     case BF_SPELL_TAP_UNLIFE:
         dam = ((((borg.trait[BI_CLEVEL] / 4) + 3) * (4 + 1)) / 2);
         return (borg_attack_aux_spell_dispel(
-            TAP_UNLIFE, dam, BORG_ATTACK_TAP_UNLIFE));
+            TAP_UNLIFE, dam, BORG_ATTACK_TAP_UNLIFE, z_info->max_range));
 
     /* Spell - Crush */
     case BF_SPELL_CRUSH:
@@ -4076,7 +4051,7 @@ int borg_calculate_attack_effectiveness(int attack_type)
     case BF_SPELL_SLEEP_EVIL:
         dam = borg.trait[BI_CLEVEL] * 10 + 500;
         return (borg_attack_aux_spell_dispel(
-            SLEEP_EVIL, dam, BORG_ATTACK_SLEEP_EVIL));
+            SLEEP_EVIL, dam, BORG_ATTACK_SLEEP_EVIL, z_info->max_range));
 
     /* spell -- Disenchant */
     case BF_SPELL_DISENCHANT:
@@ -4152,7 +4127,49 @@ int borg_calculate_attack_effectiveness(int attack_type)
     case BF_SPELL_HOWL_OF_THE_DAMNED:
         dam = borg.trait[BI_CLEVEL];
         return (borg_attack_aux_spell_dispel(
-            HOWL_OF_THE_DAMNED, dam, BORG_ATTACK_TURN_ALL));
+            HOWL_OF_THE_DAMNED, dam, BORG_ATTACK_TURN_ALL, z_info->max_range));
+
+    /* Spell -- lightning bolt (a beam) */
+    case BF_SPELL_LIGHTNING_BOLT:
+        rad = -1;
+        dam = ((((borg.trait[BI_CLEVEL] - 5) / 6) + 3) * (6 + 1)) / 2;
+        return (borg_attack_aux_spell_bolt(LIGHTNING_BOLT, rad, dam,
+            BORG_ATTACK_ELEC, z_info->max_range, false));
+
+    /* Spell -- fire bolt */
+    case BF_SPELL_FIRE_BOLT:
+        rad = 0;
+        dam = ((((borg.trait[BI_CLEVEL] - 5) / 4) + 6) * (8 + 1)) / 2;
+        return (borg_attack_aux_spell_bolt(FIRE_BOLT, rad, dam,
+            BORG_ATTACK_FIRE, z_info->max_range, false));
+
+    /* Spell -- acid bolt */
+    case BF_SPELL_ACID_BOLT:
+        rad = 0;
+        dam = ((((borg.trait[BI_CLEVEL] - 5) / 4) + 8) * (8 + 1)) / 2;
+        return (borg_attack_aux_spell_bolt(ACID_BOLT, rad, dam,
+            BORG_ATTACK_ACID, z_info->max_range, false));
+
+    /* Spell -- frost ball */
+    case BF_SPELL_FROST_BALL:
+        rad = 2;
+        dam = borg.trait[BI_CLEVEL] + 30;
+        return (borg_attack_aux_spell_bolt(FROST_BALL, rad, dam,
+            BORG_ATTACK_COLD, z_info->max_range, false));
+
+    /* Spell -- acid ball */
+    case BF_SPELL_ACID_BALL:
+        rad = 2;
+        dam = borg.trait[BI_CLEVEL] + 40;
+        return (borg_attack_aux_spell_bolt(ACID_BALL, rad, dam,
+            BORG_ATTACK_ACID, z_info->max_range, false));
+
+    /* Spell -- cloud kill */
+    case BF_SPELL_CLOUD_KILL:
+        rad = 3;
+        dam = borg.trait[BI_CLEVEL] / 2 + 40;
+        return (borg_attack_aux_spell_bolt(CLOUD_KILL, rad, dam,
+            BORG_ATTACK_POIS, z_info->max_range, false));
 
     /* ROD -- slow monster */
     case BF_ROD_SLOW_MONSTER:

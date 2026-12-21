@@ -281,7 +281,8 @@ power:0
 effect:NOURISH:INC_BY
 dice:10
 effect:CRUNCH
-desc:A filling if tooth-breaking biscuit made mostly of rye.
+desc:A dense rye biscuit baked hard for the road; its rough crust puts up a
+desc:fight before it gives way.
 
 name:& Apple~
 type:food
@@ -295,7 +296,7 @@ power:0
 msg:That tastes good.
 effect:NOURISH:INC_BY
 dice:10
-desc:Wrinkled, but sound and sweet.
+desc:Its skin is bruised, but the flesh is crisp and pleasantly sweet.
 
 name:& Handful~ of Dried Fruits
 type:food
@@ -325,6 +326,22 @@ effect:NOURISH:INC_BY
 dice:15
 desc:A strange fungal growth, prone to moving if not observed.  Not very tasty
 desc: but quite filling.
+
+name:& Escargot~
+type:food
+graphics:,:y
+level:1
+weight:2
+cost:5
+alloc:40:1 to 100
+pile:40:1d2
+power:2
+msg:That tastes good.
+effect:NOURISH:INC_BY
+dice:15
+effect:HEAL_HP
+dice:1d4
+desc:A tender snail dish.  It's surprisingly restorative.
 
 name:& Ration~ of Food
 type:food
@@ -364,8 +381,8 @@ effect:NOURISH:SET_TO
 dice:1d4
 effect:NOURISH:SET_TO
 dice:5+1d4
-desc:A grey-looking piece of dried flesh of you dare not guess what creature.
-desc:  You would have to be desperate to eat this.
+desc:A grey, fibrous strip of dried meat; its source is best left unguessed.
+desc:It would take real desperation to eat this.
 
 
 name:& Slice~ of Meat
@@ -416,6 +433,27 @@ effect:HEAL_HP
 dice:4d8
 desc:Food of the elves is always good; their waybread is no exception.  These
 desc: thin cakes are wrapped in leaves and keep their tastiness for months.
+
+name:& Cheeseburger~
+type:food
+graphics:,:y
+level:5
+weight:3
+cost:10
+alloc:20:30 to 100
+pile:10:1d3
+power:4
+msg:That tastes great.
+effect:NOURISH:INC_TO
+dice:75
+effect:RANDOM
+dice:5
+effect:CURE:BLIND
+effect:CURE:CUT
+effect:CURE:POISONED
+effect:CURE:STUN
+effect:CURE:CONFUSED
+desc:A thick patty with sharp cheese and a toasted bun, wrapped up for the road.
 
 name:& Flask~ of Whisky
 type:food
@@ -513,6 +551,7 @@ effect:TIMED_INC:TELEPATHY
 dice:50+7d7
 effect:NOURISH:INC_BY
 dice:5
+desc:A pale, glassy cap whose tiny spots catch the light like watchful eyes.
 
 name:Fast Recovery
 type:mushroom
@@ -548,6 +587,7 @@ effect:RESTORE_STAT:DEX
 effect:RESTORE_STAT:CON
 effect:NOURISH:INC_BY
 dice:5
+desc:A thick russet cap with bright gills and a hearty, nutty scent.
 
 name:Clear Mind
 type:mushroom
@@ -567,6 +607,7 @@ effect:TIMED_INC:OPP_CONF
 dice:50+7d7
 effect:NOURISH:INC_BY
 dice:5
+desc:A blue-grey mushroom with a clean, earthy aroma.
 
 name:Emergency
 type:mushroom
@@ -2573,7 +2614,7 @@ type:scroll
 graphics:?:w
 level:1
 weight:5
-cost:15
+cost:23
 alloc:50:1 to 100
 pile:100:2d3
 power:5
@@ -2862,7 +2903,7 @@ type:scroll
 graphics:?:w
 level:5
 weight:5
-cost:125
+cost:188
 alloc:50:5 to 100
 pile:35:2d3
 power:15
@@ -3158,7 +3199,7 @@ type:potion
 graphics:!:d
 level:0
 weight:4
-cost:20
+cost:30
 alloc:80:1 to 15
 pile:90:2d3
 power:3
@@ -3177,7 +3218,7 @@ type:potion
 graphics:!:d
 level:3
 weight:4
-cost:70
+cost:105
 alloc:80:5 to 40
 pile:80:2d3
 power:6
@@ -5335,3 +5376,38 @@ flags:INSTA_ART | QUEST_ART
 
 #The "Special Artifacts" are now automatically generated from artifact.txt
 
+
+##### Gourmand's kitchen gear #####
+
+name:& Kitchen Knife~
+type:sword
+graphics:|:w
+level:5
+weight:8
+cost:150
+alloc:20:0 to 100
+attack:1d5:0:0
+armor:0:0
+desc:A small, sharp knife meant for preparing food.
+
+name:& Chef Hat~
+type:helm
+graphics:]:w
+level:3
+weight:5
+cost:150
+alloc:20:0 to 100
+attack:0d0:0:0
+armor:2:0
+desc:A tall white hat, favored by cooks.
+
+name:Apron~
+type:soft armor
+graphics:(:w
+level:3
+weight:10
+cost:150
+alloc:20:0 to 100
+attack:0d0:0:0
+armor:4:0
+desc:A plain cloth apron, useful for keeping food stains off your clothes.

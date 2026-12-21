@@ -1456,6 +1456,10 @@ static void do_animation(void)
 {
 	int i;
 
+	if (!cave) {
+		return; // gourmando note: with flicker animation on- debug build on cocoa crash here !; never hit on release;
+	}
+
 	for (i = 1; i < cave_monster_max(cave); i++) {
 		uint8_t attr;
 		struct monster *mon = cave_monster(cave, i);
@@ -1907,8 +1911,6 @@ static void update_messages_subwindow(game_event_type type,
 	int i;
 	int w, h;
 	int x, y;
-	bool is_fresh = true;
-	static const char* prev_last_msg = NULL;
 
 	const char *msg;
 
@@ -1919,14 +1921,10 @@ static void update_messages_subwindow(game_event_type type,
 	Term_get_size(&w, &h);
 
 	/* Dump messages */
-	const char* last_msg = NULL;
 	for (i = 0; i < h; i++) {
 		uint16_t count = message_count(i);
 		const char *str = message_str(i);
-		if (is_fresh && prev_last_msg == str) {
-			is_fresh = false;
-		}
-		uint8_t color = is_fresh? COLOUR_RED: message_color(i);
+		uint8_t color = message_color(i);
 
 		if (count == 1)
 			msg = str;
@@ -1944,11 +1942,7 @@ static void update_messages_subwindow(game_event_type type,
 
 		/* Clear to end of line */
 		Term_erase(x, y, w - x);
-		if (i == 0){
-			last_msg = str;
-		}
 	}
-	prev_last_msg = last_msg;
 
 	Term_fresh();
 	
