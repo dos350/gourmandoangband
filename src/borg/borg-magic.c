@@ -521,6 +521,47 @@ int borg_choose_teleport_spell_entry(int allow_fail, bool phase_only)
 }
 
 /*
+ * Choose an exact live spell entry that cures a timed condition.
+ */
+int borg_choose_cure_spell_entry(int timed_effect, int allow_fail)
+{
+    int target = -1;
+    int target_power = 999;
+
+    for (int spell_num = 0;
+         spell_num < player->class->magic.total_spells;
+         spell_num++) {
+        const struct class_spell *cspell = spell_by_index(player, spell_num);
+        const struct effect *eff;
+
+        if (cspell == NULL
+            || !borg_spell_entry_okay(spell_num)
+            || spell_chance(spell_num) > allow_fail)
+            continue;
+
+        eff = cspell->effect;
+        while (eff != NULL) {
+            if ((eff->index == EF_CURE
+                    || eff->index == EF_TIMED_DEC)
+                && eff->subtype == timed_effect) {
+                if (target < 0
+                    || cspell->smana < target_power
+                    || (cspell->smana == target_power
+                        && borg_magics[spell_num].rating
+                            > borg_magics[target].rating)) {
+                    target = spell_num;
+                    target_power = cspell->smana;
+                }
+                break;
+            }
+            eff = eff->next;
+        }
+    }
+
+    return target;
+}
+
+/*
  * check a spell for a given effect
  */
 static bool borg_class_spell_has_effect(

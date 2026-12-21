@@ -299,6 +299,11 @@ extern int borg_choose_teleport_spell_entry(
     int allow_fail, bool phase_only);
 
 /*
+ * Choose an exact live spell entry that cures a timed condition.
+ */
+extern int borg_choose_cure_spell_entry(int timed_effect, int allow_fail);
+
+/*
  * Determine if borg can cast a given spell (right now)
  */
 extern bool borg_spell_okay(const enum borg_spells spell);
