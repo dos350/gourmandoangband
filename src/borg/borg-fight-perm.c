@@ -21,6 +21,8 @@
 
 #ifdef ALLOW_BORG
 
+#include "../player-timed.h"
+
 #include "borg.h"
 #include "borg-cave-view.h"
 #include "borg-flow-kill.h"
@@ -72,7 +74,8 @@ enum {
  */
 static int borg_perma_aux_bless(void)
 {
-    int fail_allowed = 15, cost;
+    int fail_allowed = 15, cost, live_entry;
+    borg_grid *ag = &borg_grids[borg.c.y][borg.c.x];
 
     /* increase the threshold */
     if (borg.mon.unique)
@@ -88,13 +91,17 @@ static int borg_perma_aux_bless(void)
     if (borg.trait[BI_ISBLIND] || borg.trait[BI_ISCONFUSED])
         return 0;
 
-    /* XXX Dark */
+    /* Spellbook commands are unavailable in darkness. */
+    if (!(ag->info & BORG_GLOW) && !borg.trait[BI_LIGHT])
+        return 0;
 
-    if (!borg_spell_okay_fail(BLESS, fail_allowed))
+    live_entry = borg_choose_timed_inc_spell_entry(
+        TMD_BLESSED, fail_allowed);
+    if (live_entry < 0)
         return 0;
 
     /* Obtain the cost of the spell */
-    cost = borg_get_spell_power(BLESS);
+    cost = borg_magics[live_entry].power;
 
     /* If its cheap, go ahead */
     if (borg.trait[BI_CLEVEL] > 10
@@ -108,7 +115,7 @@ static int borg_perma_aux_bless(void)
         return 1;
 
     /* do it! */
-    borg_spell(BLESS);
+    borg_spell_by_index(live_entry);
 
     /* No resting to recoup mana */
     borg.no_rest_prep = 10000;
@@ -121,6 +128,7 @@ static int borg_perma_aux_resist(void)
 {
     int cost         = 0;
     int fail_allowed = 5;
+    int live_entry;
 
     /* increase the threshold */
     if (borg.mon.unique)
@@ -133,11 +141,16 @@ static int borg_perma_aux_resist(void)
         >= 3)
         return 0;
 
-    if (!borg_spell_okay_fail(RESISTANCE, fail_allowed))
+    live_entry = borg_choose_resistance_spell_entry(fail_allowed);
+
+    if (live_entry < 0
+        && !borg_spell_okay_fail(RESISTANCE, fail_allowed))
         return 0;
 
     /* Obtain the cost of the spell */
-    cost = borg_get_spell_power(RESISTANCE);
+    cost = live_entry >= 0
+        ? borg_magics[live_entry].power
+        : borg_get_spell_power(RESISTANCE);
 
     /* If its cheap, go ahead */
     if (cost >= ((borg.mon.unique) ? borg.trait[BI_CURSP] / 7
@@ -149,7 +162,10 @@ static int borg_perma_aux_resist(void)
         return 2;
 
     /* do it! */
-    borg_spell_fail(RESISTANCE, fail_allowed);
+    if (live_entry >= 0)
+        borg_spell_by_index(live_entry);
+    else
+        borg_spell_fail(RESISTANCE, fail_allowed);
 
     /* No resting to recoup mana */
     borg.no_rest_prep = 21000;
@@ -194,6 +210,7 @@ static int borg_perma_aux_resist_p(void)
 {
     int cost         = 0;
     int fail_allowed = 5;
+    int live_entry;
 
     /* increase the threshold */
     if (borg.mon.unique)
@@ -204,11 +221,17 @@ static int borg_perma_aux_resist_p(void)
     if (borg.temp.res_pois || !borg.mon.unique)
         return 0;
 
-    if (!borg_spell_okay_fail(RESIST_POISON, fail_allowed))
+    live_entry = borg_choose_timed_inc_spell_entry(
+        TMD_OPP_POIS, fail_allowed);
+
+    if (live_entry < 0
+        && !borg_spell_okay_fail(RESIST_POISON, fail_allowed))
         return 0;
 
     /* Obtain the cost of the spell */
-    cost = borg_get_spell_power(RESIST_POISON);
+    cost = live_entry >= 0
+        ? borg_magics[live_entry].power
+        : borg_get_spell_power(RESIST_POISON);
 
     /* If its cheap, go ahead */
     if (cost >= borg.trait[BI_CURSP] / 20)
@@ -219,7 +242,8 @@ static int borg_perma_aux_resist_p(void)
         return 1;
 
     /* do it! */
-    if (borg_spell_fail(RESIST_POISON, fail_allowed)) {
+    if ((live_entry >= 0 && borg_spell_by_index(live_entry))
+        || borg_spell_fail(RESIST_POISON, fail_allowed)) {
         /* No resting to recoup mana */
         borg.no_rest_prep = 21000;
 
@@ -237,7 +261,7 @@ static int borg_perma_aux_resist_p(void)
 static int borg_perma_aux_speed(void)
 {
     int fail_allowed = 7;
-    int cost;
+    int cost, live_entry;
 
     /* increase the threshold */
     if (borg.mon.unique)
@@ -250,11 +274,13 @@ static int borg_perma_aux_speed(void)
         return 0;
 
     /* only cast defense spells if fail rate is not too high */
-    if (!borg_spell_okay_fail(HASTE_SELF, fail_allowed))
+    live_entry = borg_choose_timed_inc_spell_entry(
+        TMD_FAST, fail_allowed);
+    if (live_entry < 0)
         return 0;
 
     /* Obtain the cost of the spell */
-    cost = borg_get_spell_power(HASTE_SELF);
+    cost = borg_magics[live_entry].power;
 
     /* If its cheap, go ahead */
     if (cost >= ((borg.mon.unique) ? borg.trait[BI_CURSP] / 7
@@ -266,7 +292,7 @@ static int borg_perma_aux_speed(void)
         return 5;
 
     /* do it! */
-    if (borg_spell_fail(HASTE_SELF, fail_allowed)) {
+    if (borg_spell_by_index(live_entry)) {
         /* No resting to recoup mana */
         borg.no_rest_prep = borg.trait[BI_CLEVEL] * 1000;
         return 5;
@@ -283,6 +309,7 @@ static int borg_perma_aux_prot_evil(void)
 {
     int cost         = 0;
     int fail_allowed = 5;
+    int live_entry;
 
     /* if already protected */
     if (borg.temp.prot_from_evil)
@@ -294,11 +321,13 @@ static int borg_perma_aux_prot_evil(void)
     if (borg.near.unique)
         fail_allowed = 15;
 
-    if (!borg_spell_okay_fail(PROTECTION_FROM_EVIL, fail_allowed))
+    live_entry = borg_choose_timed_inc_spell_entry(
+        TMD_PROTEVIL, fail_allowed);
+    if (live_entry < 0)
         return 0;
 
     /* Obtain the cost of the spell */
-    cost = borg_get_spell_power(PROTECTION_FROM_EVIL);
+    cost = borg_magics[live_entry].power;
 
     /* If its cheap, go ahead */
     if (cost >= ((borg.mon.unique) ? borg.trait[BI_CURSP] / 7
@@ -310,7 +339,7 @@ static int borg_perma_aux_prot_evil(void)
         return 3;
 
     /* do it! */
-    if (borg_spell_fail(PROTECTION_FROM_EVIL, fail_allowed)) {
+    if (borg_spell_by_index(live_entry)) {
         /* No resting to recoup mana */
         borg.no_rest_prep = borg.trait[BI_CLEVEL] * 1000;
 
@@ -374,7 +403,8 @@ static int borg_perma_aux_fastcast(void)
  */
 static int borg_perma_aux_hero(void)
 {
-    int fail_allowed = 5, cost;
+    int fail_allowed = 5, cost, live_entry;
+    borg_grid *ag = &borg_grids[borg.c.y][borg.c.x];
 
     /* increase the threshold */
     if (borg.mon.unique)
@@ -394,13 +424,17 @@ static int borg_perma_aux_hero(void)
     if (borg.trait[BI_CLEVEL] <= borg_heroism_level())
         return 0;
 
-    /* XXX Dark */
+    /* Spellbook commands are unavailable in darkness. */
+    if (!(ag->info & BORG_GLOW) && !borg.trait[BI_LIGHT])
+        return 0;
 
-    if (!borg_spell_okay_fail(HEROISM, fail_allowed))
+    live_entry = borg_choose_timed_inc_spell_entry(
+        TMD_HERO, fail_allowed);
+    if (live_entry < 0)
         return 0;
 
     /* Obtain the cost of the spell */
-    cost = borg_get_spell_power(HEROISM);
+    cost = borg_magics[live_entry].power;
 
     /* If its cheap, go ahead */
     if (cost >= ((borg.mon.unique) ? borg.trait[BI_CURSP] / 7
@@ -413,7 +447,7 @@ static int borg_perma_aux_hero(void)
         return 1;
 
     /* do it! */
-    if (borg_spell(HEROISM)) {
+    if (borg_spell_by_index(live_entry)) {
         /* No resting to recoup mana */
         borg.no_rest_prep = 3000;
         return 1;
@@ -541,7 +575,7 @@ static int borg_perma_aux_venom(void)
         return 0;
 
     /* Obtain the cost of the spell */
-    cost = borg_get_spell_power(SMITE_EVIL);
+    cost = borg_get_spell_power(VENOM);
 
     /* If its cheap, go ahead */
     if (cost >= ((borg.mon.unique) ? borg.trait[BI_CURSP] / 7
@@ -568,7 +602,7 @@ static int borg_perma_aux_venom(void)
  */
 static int borg_perma_aux_berserk(void)
 {
-    int fail_allowed = 5, cost;
+    int fail_allowed = 5, cost, live_entry;
 
     /* increase the threshold */
     if (borg.mon.unique)
@@ -584,11 +618,13 @@ static int borg_perma_aux_berserk(void)
     if (borg.trait[BI_ISBLIND] || borg.trait[BI_ISCONFUSED])
         return 0;
 
-    if (!borg_spell_okay_fail(BERSERK_STRENGTH, fail_allowed))
+    live_entry = borg_choose_timed_inc_spell_entry(
+        TMD_SHERO, fail_allowed);
+    if (live_entry < 0)
         return 0;
 
     /* Obtain the cost of the spell */
-    cost = borg_get_spell_power(BERSERK_STRENGTH);
+    cost = borg_magics[live_entry].power;
 
     /* If its cheap, go ahead */
     if (cost >= ((borg.mon.unique) ? borg.trait[BI_CURSP] / 7
@@ -601,7 +637,7 @@ static int borg_perma_aux_berserk(void)
         return 2;
 
     /* do it! */
-    if (borg_spell(BERSERK_STRENGTH)) {
+    if (borg_spell_by_index(live_entry)) {
         /* No resting to recoup mana */
         borg.no_rest_prep = 11000;
         return 2;
@@ -647,6 +683,7 @@ static int borg_perma_aux_berserk_potion(void)
 static int borg_perma_aux_see_inv(void)
 {
     int        fail_allowed = 25;
+    int        live_entry;
     borg_grid *ag           = &borg_grids[borg.c.y][borg.c.x];
 
     /* no need */
@@ -655,9 +692,11 @@ static int borg_perma_aux_see_inv(void)
         return 0;
 
     /* Do I have anything that will work? */
-    if (!borg_spell_okay_fail(SENSE_INVISIBLE, fail_allowed) /* &&
-        !borg_spell_okay_fail(2, 6, fail_allowed) */
-    )
+    live_entry = borg_choose_timed_inc_spell_entry(
+        TMD_SINVIS, fail_allowed);
+
+    if (live_entry < 0
+        && !borg_spell_okay_fail(SENSE_INVISIBLE, fail_allowed))
         return 0;
 
     /* Darkness */
@@ -669,9 +708,8 @@ static int borg_perma_aux_see_inv(void)
         return (10);
 
     /* long time */
-    if (borg_spell_fail(SENSE_INVISIBLE, fail_allowed) /* ||
-        borg_spell_fail(2, 6, fail_allowed) */
-    ) {
+    if ((live_entry >= 0 && borg_spell_by_index(live_entry))
+        || borg_spell_fail(SENSE_INVISIBLE, fail_allowed)) {
         borg.see_inv      = 32000;
         borg.no_rest_prep = 16000;
         return (10);

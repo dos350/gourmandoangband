@@ -314,6 +314,72 @@ int borg_get_spell_power(const enum borg_spells spell)
 }
 
 /*
+ * Estimate the average damage of the first live attack effect for a spell.
+ */
+int borg_get_spell_attack_damage(const enum borg_spells spell)
+{
+    int spell_num = borg_get_spell_number(spell);
+    const struct class_spell *cspell;
+
+    if (spell_num < 0)
+        return 0;
+
+    cspell = spell_by_index(player, spell_num);
+    if (cspell == NULL)
+        return 0;
+
+    for (const struct effect *eff = cspell->effect;
+         eff != NULL;
+         eff = eff->next) {
+        if (eff->dice
+            && (eff->index == EF_BOLT
+                || eff->index == EF_BOLT_OR_BEAM
+                || eff->index == EF_BOLT_STATUS
+                || eff->index == EF_BOLT_AWARE
+                || eff->index == EF_BEAM
+                || eff->index == EF_BALL
+                || eff->index == EF_LINE
+                || eff->index == EF_SWARM
+                || eff->index == EF_TOUCH_AWARE
+                || eff->index == EF_PROJECT_LOS
+                || eff->index == EF_PROJECT_LOS_AWARE))
+            return dice_evaluate(eff->dice, player->lev, AVERAGE, NULL);
+    }
+
+    return 0;
+}
+
+/*
+ * Estimate the live radius of the first ball effect for a spell.
+ */
+int borg_get_spell_attack_radius(const enum borg_spells spell)
+{
+    int spell_num = borg_get_spell_number(spell);
+    const struct class_spell *cspell;
+
+    if (spell_num < 0)
+        return 0;
+
+    cspell = spell_by_index(player, spell_num);
+    if (cspell == NULL)
+        return 0;
+
+    for (const struct effect *eff = cspell->effect;
+         eff != NULL;
+         eff = eff->next) {
+        if (eff->index == EF_BALL) {
+            int radius = eff->radius ? eff->radius : 2;
+
+            if (eff->other > 0)
+                radius += player->lev / eff->other;
+            return radius;
+        }
+    }
+
+    return 0;
+}
+
+/*
  * Determine if borg can cast a given spell (when fully rested)
  */
 static bool borg_spell_entry_legal(int spell_num)
@@ -347,6 +413,43 @@ bool borg_spell_legal(const enum borg_spells spell)
 static bool borg_spell_entry_okay(int spell_num);
 
 /*
+ * Estimate the effective healing from a live spell at the current wound
+ * level, including percentage healing and the effect's fixed minimum.
+ */
+static int borg_spell_healing_amount(
+    const struct class_spell *cspell, int missing_hp)
+{
+    const struct effect *eff;
+
+    if (cspell == NULL || missing_hp <= 0)
+        return 0;
+
+    for (eff = cspell->effect; eff != NULL; eff = eff->next) {
+        if (eff->index == EF_HEAL_HP) {
+            random_value value = { 0, 0, 0, 0 };
+            int healing = 0;
+            int64_t percentage_healing;
+
+            if (eff->dice)
+                healing = dice_evaluate(
+                    eff->dice, player->lev, AVERAGE, &value);
+
+            percentage_healing
+                = ((int64_t)missing_hp * value.m_bonus) / 100;
+            if (percentage_healing > healing)
+                healing = (percentage_healing > missing_hp)
+                    ? missing_hp : (int)percentage_healing;
+            if (healing > missing_hp)
+                healing = missing_hp;
+
+            return healing;
+        }
+    }
+
+    return 0;
+}
+
+/*
  * Choose the smallest live healing action that covers the missing HP.
  */
 enum borg_spells borg_choose_healing_spell(int missing_hp, int allow_fail)
@@ -361,6 +464,8 @@ enum borg_spells borg_choose_healing_spell(int missing_hp, int allow_fail)
 
     enum borg_spells fallback = NO_SPELL;
     int fallback_healing = 0;
+    int fallback_power = 999;
+    int fallback_fail = 100;
 
     if (missing_hp <= 0)
         return NO_SPELL;
@@ -368,32 +473,33 @@ enum borg_spells borg_choose_healing_spell(int missing_hp, int allow_fail)
     for (size_t i = 0; i < N_ELEMENTS(healing_spells); i++) {
         enum borg_spells spell = healing_spells[i];
         int spell_num = borg_get_spell_number(spell);
+        int fail_rate;
+        int healing;
+        int power;
 
         if (spell_num < 0 || !borg_spell_okay_fail(spell, allow_fail))
             continue;
 
-        const struct class_spell *cspell = spell_by_index(player, spell_num);
-        const struct effect *eff = cspell->effect;
-        int healing = 0;
-
-        while (eff != NULL) {
-            if (eff->index == EF_HEAL_HP && eff->dice) {
-                healing = dice_evaluate(
-                    eff->dice, player->lev, AVERAGE, NULL);
-                break;
-            }
-            eff = eff->next;
-        }
-
+        healing = borg_spell_healing_amount(
+            spell_by_index(player, spell_num), missing_hp);
         if (healing <= 0)
             continue;
 
-        if (healing >= missing_hp)
-            return spell;
+        fail_rate = borg_spell_fail_rate(spell);
+        power = borg_magics[spell_num].power;
 
-        if (healing > fallback_healing) {
+        if (fallback == NO_SPELL
+            || (healing >= missing_hp && fallback_healing < missing_hp)
+            || (healing < missing_hp && fallback_healing < missing_hp
+                && healing > fallback_healing)
+            || (healing == fallback_healing
+                && (power < fallback_power
+                    || (power == fallback_power
+                        && fail_rate < fallback_fail)))) {
             fallback = spell;
             fallback_healing = healing;
+            fallback_power = power;
+            fallback_fail = fail_rate;
         }
     }
 
@@ -407,6 +513,8 @@ int borg_choose_healing_spell_entry(int missing_hp, int allow_fail)
 {
     int target = -1;
     int target_healing = 0;
+    int target_power = 999;
+    int target_fail = 100;
 
     if (missing_hp <= 0)
         return -1;
@@ -415,43 +523,30 @@ int borg_choose_healing_spell_entry(int missing_hp, int allow_fail)
          spell_num < player->class->magic.total_spells;
          spell_num++) {
         const struct class_spell *cspell = spell_by_index(player, spell_num);
-        const struct effect *eff;
-        int healing = 0;
+        int fail_rate;
+        int healing;
 
         if (cspell == NULL
             || !borg_spell_entry_okay(spell_num)
-            || spell_chance(spell_num) > allow_fail)
+            || (fail_rate = spell_chance(spell_num)) > allow_fail)
             continue;
 
-        eff = cspell->effect;
-        while (eff != NULL) {
-            if (eff->index == EF_HEAL_HP && eff->dice) {
-                healing = dice_evaluate(
-                    eff->dice, player->lev, AVERAGE, NULL);
-                break;
-            }
-            eff = eff->next;
-        }
-
+        healing = borg_spell_healing_amount(cspell, missing_hp);
         if (healing <= 0)
             continue;
 
-        if (target < 0) {
+        if (target < 0
+            || (healing >= missing_hp && target_healing < missing_hp)
+            || (healing < missing_hp && target_healing < missing_hp
+                && healing > target_healing)
+            || (healing == target_healing
+                && (cspell->smana < target_power
+                    || (cspell->smana == target_power
+                        && fail_rate < target_fail)))) {
             target = spell_num;
             target_healing = healing;
-        } else if (target_healing < missing_hp) {
-            if (healing >= missing_hp) {
-                if (target_healing < missing_hp) {
-                    target = spell_num;
-                    target_healing = healing;
-                }
-            } else if (healing > target_healing) {
-                target = spell_num;
-                target_healing = healing;
-            }
-        } else if (healing >= missing_hp && healing < target_healing) {
-            target = spell_num;
-            target_healing = healing;
+            target_power = cspell->smana;
+            target_fail = fail_rate;
         }
     }
 
@@ -523,7 +618,7 @@ int borg_choose_teleport_spell_entry(int allow_fail, bool phase_only)
 /*
  * Choose an exact live spell entry that cures a timed condition.
  */
-int borg_choose_cure_spell_entry(int timed_effect, int allow_fail)
+static int borg_choose_cure_spell_entry(int timed_effect, int allow_fail)
 {
     int target = -1;
     int target_power = 999;
@@ -555,6 +650,278 @@ int borg_choose_cure_spell_entry(int timed_effect, int allow_fail)
                 break;
             }
             eff = eff->next;
+        }
+    }
+
+    return target;
+}
+
+/*
+ * Cast the best currently eligible live spell for a timed cure.
+ */
+bool borg_cast_cure_spell(int timed_effect, int allow_fail)
+{
+    int spell_num = borg_choose_cure_spell_entry(timed_effect, allow_fail);
+
+    return spell_num >= 0 && borg_spell_by_index(spell_num);
+}
+
+/*
+ * Choose an exact live spell entry that restores a stat or experience.
+ */
+static int borg_choose_restore_stat_spell_entry(int stat, int allow_fail)
+{
+    int target = -1;
+    int target_power = 999;
+    int target_fail = 100;
+
+    for (int spell_num = 0;
+         spell_num < player->class->magic.total_spells;
+         spell_num++) {
+        const struct class_spell *cspell = spell_by_index(player, spell_num);
+        int fail_rate;
+
+        if (cspell == NULL
+            || !borg_spell_entry_okay(spell_num)
+            || (fail_rate = spell_chance(spell_num)) > allow_fail)
+            continue;
+
+        for (const struct effect *eff = cspell->effect;
+             eff != NULL;
+             eff = eff->next) {
+            if (eff->index != EF_RESTORE_STAT)
+                continue;
+            if (stat >= STAT_STR && stat <= STAT_CON
+                && eff->subtype != stat)
+                continue;
+
+            if (target < 0
+                || cspell->smana < target_power
+                || (cspell->smana == target_power
+                    && (fail_rate < target_fail
+                        || (fail_rate == target_fail
+                            && borg_magics[spell_num].rating
+                                > borg_magics[target].rating)))) {
+                target = spell_num;
+                target_power = cspell->smana;
+                target_fail = fail_rate;
+            }
+            break;
+        }
+    }
+
+    return target;
+}
+
+static int borg_choose_restore_exp_spell_entry(int allow_fail)
+{
+    int target = -1;
+    int target_power = 999;
+    int target_fail = 100;
+
+    for (int spell_num = 0;
+         spell_num < player->class->magic.total_spells;
+         spell_num++) {
+        const struct class_spell *cspell = spell_by_index(player, spell_num);
+        int fail_rate;
+
+        if (cspell == NULL
+            || !borg_spell_entry_okay(spell_num)
+            || (fail_rate = spell_chance(spell_num)) > allow_fail)
+            continue;
+
+        for (const struct effect *eff = cspell->effect;
+             eff != NULL;
+             eff = eff->next) {
+            if (eff->index != EF_RESTORE_EXP)
+                continue;
+
+            if (target < 0
+                || cspell->smana < target_power
+                || (cspell->smana == target_power
+                    && (fail_rate < target_fail
+                        || (fail_rate == target_fail
+                            && borg_magics[spell_num].rating
+                                > borg_magics[target].rating)))) {
+                target = spell_num;
+                target_power = cspell->smana;
+                target_fail = fail_rate;
+            }
+            break;
+        }
+    }
+
+    return target;
+}
+
+bool borg_cast_restore_stat_spell(int stat, int allow_fail)
+{
+    int spell_num = borg_choose_restore_stat_spell_entry(stat, allow_fail);
+
+    return spell_num >= 0 && borg_spell_by_index(spell_num);
+}
+
+bool borg_cast_restore_exp_spell(int allow_fail)
+{
+    int spell_num = borg_choose_restore_exp_spell_entry(allow_fail);
+
+    return spell_num >= 0 && borg_spell_by_index(spell_num);
+}
+
+bool borg_spell_restores_stat_legal(int stat)
+{
+    for (int spell_num = 0;
+         spell_num < player->class->magic.total_spells;
+         spell_num++) {
+        const struct class_spell *cspell = spell_by_index(player, spell_num);
+
+        if (cspell == NULL || !borg_spell_entry_legal(spell_num))
+            continue;
+
+        for (const struct effect *eff = cspell->effect;
+             eff != NULL;
+             eff = eff->next) {
+            if (eff->index == EF_RESTORE_STAT
+                && (stat < STAT_STR || stat > STAT_CON
+                    || eff->subtype == stat))
+                return true;
+        }
+    }
+
+    return false;
+}
+
+bool borg_spell_restores_exp_legal(void)
+{
+    for (int spell_num = 0;
+         spell_num < player->class->magic.total_spells;
+         spell_num++) {
+        const struct class_spell *cspell = spell_by_index(player, spell_num);
+
+        if (cspell == NULL || !borg_spell_entry_legal(spell_num))
+            continue;
+
+        for (const struct effect *eff = cspell->effect;
+             eff != NULL;
+             eff = eff->next) {
+            if (eff->index == EF_RESTORE_EXP)
+                return true;
+        }
+    }
+
+    return false;
+}
+
+/*
+ * Choose an exact live spell entry that grants a timed increase.
+ */
+int borg_choose_timed_inc_spell_entry(int timed_effect, int allow_fail)
+{
+    int target = -1;
+    int target_power = 999;
+    int target_fail = 100;
+
+    for (int spell_num = 0;
+         spell_num < player->class->magic.total_spells;
+         spell_num++) {
+        const struct class_spell *cspell = spell_by_index(player, spell_num);
+        int fail_rate;
+
+        if (cspell == NULL
+            || !borg_spell_entry_okay(spell_num)
+            || (fail_rate = spell_chance(spell_num)) > allow_fail)
+            continue;
+
+        for (const struct effect *eff = cspell->effect;
+             eff != NULL;
+             eff = eff->next) {
+            if (eff->index != EF_TIMED_INC
+                || eff->subtype != timed_effect)
+                continue;
+
+            if (target < 0
+                || cspell->smana < target_power
+                || (cspell->smana == target_power
+                    && (fail_rate < target_fail
+                        || (fail_rate == target_fail
+                            && borg_magics[spell_num].rating
+                                > borg_magics[target].rating)))) {
+                target = spell_num;
+                target_power = cspell->smana;
+                target_fail = fail_rate;
+            }
+            break;
+        }
+    }
+
+    return target;
+}
+
+bool borg_cast_timed_inc_spell(int timed_effect, int allow_fail)
+{
+    int spell_num
+        = borg_choose_timed_inc_spell_entry(timed_effect, allow_fail);
+
+    return spell_num >= 0 && borg_spell_by_index(spell_num);
+}
+
+/*
+ * Choose an exact live spell entry that grants all five resistances.
+ */
+int borg_choose_resistance_spell_entry(int allow_fail)
+{
+    int target = -1;
+    int target_power = 999;
+    int target_fail = 100;
+    static const int resistances[] = {
+        TMD_OPP_ACID, TMD_OPP_ELEC, TMD_OPP_FIRE,
+        TMD_OPP_COLD, TMD_OPP_POIS
+    };
+
+    for (int spell_num = 0;
+         spell_num < player->class->magic.total_spells;
+         spell_num++) {
+        const struct class_spell *cspell = spell_by_index(player, spell_num);
+        int fail_rate;
+        bool complete = true;
+
+        if (cspell == NULL
+            || !borg_spell_entry_okay(spell_num)
+            || (fail_rate = spell_chance(spell_num)) > allow_fail)
+            continue;
+
+        for (size_t i = 0; i < N_ELEMENTS(resistances); i++) {
+            bool found = false;
+
+            for (const struct effect *eff = cspell->effect;
+                 eff != NULL;
+                 eff = eff->next) {
+                if (eff->index == EF_TIMED_INC
+                    && eff->subtype == resistances[i]) {
+                    found = true;
+                    break;
+                }
+            }
+
+            if (!found) {
+                complete = false;
+                break;
+            }
+        }
+
+        if (!complete)
+            continue;
+
+        if (target < 0
+            || cspell->smana < target_power
+            || (cspell->smana == target_power
+                && (fail_rate < target_fail
+                    || (fail_rate == target_fail
+                        && borg_magics[spell_num].rating
+                            > borg_magics[target].rating)))) {
+            target = spell_num;
+            target_power = cspell->smana;
+            target_fail = fail_rate;
         }
     }
 
@@ -716,6 +1083,19 @@ int borg_spell_fail_rate(const enum borg_spells spell)
 
     /* Return the chance */
     return (chance);
+}
+
+/*
+ * Get the core spell failure rate at current mana, including overexertion.
+ */
+int borg_spell_fail_rate_current(const enum borg_spells spell)
+{
+    int spell_num = borg_get_spell_number(spell);
+
+    if (spell_num < 0)
+        return 100;
+
+    return spell_chance(spell_num);
 }
 
 /*
@@ -968,7 +1348,14 @@ static const struct {
     { EF_BOLT_STATUS, PROJ_MON_SLOW, 65, SLOW_MONSTER },
     { EF_BOLT_AWARE, PROJ_TURN_ALL, 65, FRIGHTEN },
     { EF_BOLT_AWARE, PROJ_MON_CONF, 55, CONFUSE_MONSTER },
+    { EF_BALL, PROJ_MON_CONF, 65, BEDLAM },
+    { EF_BOLT_STATUS, PROJ_MON_POLY, 75, POLYMORPH_OTHER },
     { EF_BOLT_AWARE, PROJ_MON_HOLD, 55, HOLD_MONSTER },
+    { EF_BOLT_OR_BEAM, PROJ_NETHER, 85, NETHER_BOLT },
+    { EF_BOLT_OR_BEAM, PROJ_CHAOS, 85, UNLEASH_CHAOS },
+    { EF_BOLT, PROJ_MON_DRAIN, 85, ANNIHILATE },
+    { EF_BALL, PROJ_HOLY_ORB, 95, ORB_OF_DRAINING },
+    { EF_EARTHQUAKE, -1, 65, QUAKE },
     { EF_TOUCH_AWARE, PROJ_SLEEP_ALL, 70, SANCTUARY },
     { EF_PROJECT_LOS, PROJ_SLEEP_ALL, 80, MASS_SLEEP },
     { EF_PROJECT_LOS_AWARE, PROJ_SLEEP_ALL, 80, MASS_SLEEP },
@@ -1018,6 +1405,108 @@ static bool borg_find_spell_effect_rating(const struct class_spell *spell,
         || borg_class_spell_has_effect(spell, EF_DETECT_GOLD, -1)
         || borg_class_spell_has_effect(spell, EF_SENSE_OBJECTS, -1)
         || borg_class_spell_has_effect(spell, EF_DETECT_OBJECTS, -1);
+
+    /* Route live projectile effects to the Borg's existing attack actions.
+     * Name aliases are unnecessary when the projection subtype is explicit.
+     */
+    if (borg_class_spell_has_effect(spell, EF_BOLT_OR_BEAM, PROJ_MISSILE)) {
+        *rating = 75;
+        *spell_enum = MAGIC_MISSILE;
+        return true;
+    }
+    if (borg_class_spell_has_effect(spell, EF_BOLT_OR_BEAM, PROJ_COLD)) {
+        *rating = 75;
+        *spell_enum = FROST_BOLT;
+        return true;
+    }
+    if (borg_class_spell_has_effect(spell, EF_BOLT_OR_BEAM, PROJ_FIRE)) {
+        *rating = 85;
+        *spell_enum = FIRE_BOLT;
+        return true;
+    }
+    if (borg_class_spell_has_effect(spell, EF_BOLT_OR_BEAM, PROJ_ACID)) {
+        *rating = 85;
+        *spell_enum = ACID_BOLT;
+        return true;
+    }
+    if (borg_class_spell_has_effect(spell, EF_BEAM, PROJ_ELEC)) {
+        *rating = 85;
+        *spell_enum = LIGHTNING_BOLT;
+        return true;
+    }
+    if (borg_class_spell_has_effect(spell, EF_BEAM, PROJ_GRAVITY)) {
+        *rating = 85;
+        *spell_enum = RIFT;
+        return true;
+    }
+    if (borg_class_spell_has_effect(spell, EF_BALL, PROJ_POIS)) {
+        for (const struct effect *eff = spell->effect;
+             eff != NULL;
+             eff = eff->next) {
+            if (eff->index == EF_BALL
+                && eff->subtype == PROJ_POIS) {
+                if (eff->radius >= 3) {
+                    *rating = 85;
+                    *spell_enum = CLOUD_KILL;
+                } else {
+                    *rating = 85;
+                    *spell_enum = STINKING_CLOUD;
+                }
+                return true;
+            }
+        }
+        return true;
+    }
+    if (borg_class_spell_has_effect(spell, EF_BALL, PROJ_COLD)) {
+        *rating = 85;
+        *spell_enum = FROST_BALL;
+        return true;
+    }
+    if (borg_class_spell_has_effect(spell, EF_BALL, PROJ_FIRE)) {
+        *rating = 85;
+        *spell_enum = FIRE_BALL;
+        return true;
+    }
+    if (borg_class_spell_has_effect(spell, EF_BALL, PROJ_ACID)) {
+        *rating = 85;
+        *spell_enum = ACID_BALL;
+        return true;
+    }
+    if (borg_class_spell_has_effect(spell, EF_BALL, PROJ_ICE)) {
+        *rating = 85;
+        *spell_enum = ICE_STORM;
+        return true;
+    }
+    if (borg_class_spell_has_effect(spell, EF_BALL, PROJ_SOUND)) {
+        *rating = 85;
+        *spell_enum = SHOCK_WAVE;
+        return true;
+    }
+    if (borg_class_spell_has_effect(spell, EF_BALL, PROJ_SHARD)) {
+        *rating = 85;
+        *spell_enum = EXPLOSION;
+        return true;
+    }
+    if (borg_class_spell_has_effect(spell, EF_BALL, PROJ_MANA)) {
+        *rating = 85;
+        *spell_enum = MANA_STORM;
+        return true;
+    }
+    if (borg_class_spell_has_effect(spell, EF_SWARM, PROJ_METEOR)) {
+        *rating = 85;
+        *spell_enum = METEOR_SWARM;
+        return true;
+    }
+    if (borg_class_spell_has_effect(spell, EF_LINE, PROJ_LIGHT_WEAK)) {
+        *rating = 85;
+        *spell_enum = SPEAR_OF_LIGHT;
+        return true;
+    }
+    if (borg_class_spell_has_effect(spell, EF_LINE, PROJ_KILL_WALL)) {
+        *rating = 75;
+        *spell_enum = TURN_STONE_TO_MUD;
+        return true;
+    }
 
     if (borg_class_spell_has_effect(spell, EF_DETECT_VISIBLE_MONSTERS, -1)
         && detects_objects) {
@@ -1101,17 +1590,10 @@ static bool borg_find_spell_effect_rating(const struct class_spell *spell,
     }
 
     if (borg_class_spell_has_effect(spell, EF_HEAL_HP, -1)) {
-        const struct effect *eff = spell->effect;
-        int healing = 0;
-
-        while (eff != NULL) {
-            if (eff->index == EF_HEAL_HP && eff->dice) {
-                healing = dice_evaluate(
-                    eff->dice, player->lev, AVERAGE, NULL);
-                break;
-            }
-            eff = eff->next;
-        }
+        int reference_wounds
+            = (player->mhp > 1) ? player->mhp / 2 : 1;
+        int healing
+            = borg_spell_healing_amount(spell, reference_wounds);
 
         if (healing > 0
             && !borg_class_spell_has_effect(spell, EF_TIMED_INC, TMD_HERO)

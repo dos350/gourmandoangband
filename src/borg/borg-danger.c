@@ -327,7 +327,7 @@ static int borg_danger_physical(int i, bool full_damage)
                 break;
             if (borg.trait[BI_CSTR] <= 3)
                 break;
-            if (borg_spell_legal(RESTORATION))
+            if (borg_spell_restores_stat_legal(STAT_STR))
                 break;
             if (borg_spell_legal(REVITALIZE))
                 break;
@@ -347,7 +347,7 @@ static int borg_danger_physical(int i, bool full_damage)
                 break;
             if (borg.trait[BI_CDEX] <= 3)
                 break;
-            if (borg_spell_legal(RESTORATION))
+            if (borg_spell_restores_stat_legal(STAT_DEX))
                 break;
             if (borg_spell_legal(REVITALIZE))
                 break;
@@ -365,7 +365,7 @@ static int borg_danger_physical(int i, bool full_damage)
                 break;
             if (borg.trait[BI_CCON] <= 3)
                 break;
-            if (borg_spell_legal(RESTORATION))
+            if (borg_spell_restores_stat_legal(STAT_CON))
                 break;
             if (borg_spell_legal(REVITALIZE))
                 break;
@@ -386,7 +386,7 @@ static int borg_danger_physical(int i, bool full_damage)
                 break;
             if (borg.trait[BI_CINT] <= 3)
                 break;
-            if (borg_spell_legal(RESTORATION))
+            if (borg_spell_restores_stat_legal(STAT_INT))
                 break;
             if (borg_spell_legal(REVITALIZE))
                 break;
@@ -406,7 +406,7 @@ static int borg_danger_physical(int i, bool full_damage)
                 break;
             if (borg.trait[BI_CWIS] <= 3)
                 break;
-            if (borg_spell_legal(RESTORATION))
+            if (borg_spell_restores_stat_legal(STAT_WIS))
                 break;
             if (borg_spell_legal(REVITALIZE))
                 break;
@@ -441,7 +441,8 @@ static int borg_danger_physical(int i, bool full_damage)
             /* do not worry about drain exp after level 50 */
             if (borg.trait[BI_CLEVEL] == 50)
                 break;
-            if (borg_spell_legal(REMEMBRANCE)
+            if (borg_spell_restores_exp_legal()
+                || borg_spell_legal(REMEMBRANCE)
                 || borg_spell_legal(UNHOLY_REPRIEVE)
                 || borg_spell_legal(REVITALIZE))
                 break;
@@ -458,7 +459,8 @@ static int borg_danger_physical(int i, bool full_damage)
             /* do not worry about drain exp after level 50 */
             if (borg.trait[BI_CLEVEL] >= 50)
                 break;
-            if (borg_spell_legal(REMEMBRANCE)
+            if (borg_spell_restores_exp_legal()
+                || borg_spell_legal(REMEMBRANCE)
                 || borg_spell_legal(UNHOLY_REPRIEVE)
                 || borg_spell_legal(REVITALIZE))
                 break;
@@ -475,7 +477,8 @@ static int borg_danger_physical(int i, bool full_damage)
             /* do not worry about drain exp after level 50 */
             if (borg.trait[BI_CLEVEL] >= 50)
                 break;
-            if (borg_spell_legal(REMEMBRANCE)
+            if (borg_spell_restores_exp_legal()
+                || borg_spell_legal(REMEMBRANCE)
                 || borg_spell_legal(UNHOLY_REPRIEVE)
                 || borg_spell_legal(REVITALIZE))
                 break;
@@ -492,7 +495,8 @@ static int borg_danger_physical(int i, bool full_damage)
             /* do not worry about drain exp after level 50 */
             if (borg.trait[BI_CLEVEL] >= 50)
                 break;
-            if (borg_spell_legal(REMEMBRANCE)
+            if (borg_spell_restores_exp_legal()
+                || borg_spell_legal(REMEMBRANCE)
                 || borg_spell_legal(UNHOLY_REPRIEVE)
                 || borg_spell_legal(REVITALIZE))
                 break;

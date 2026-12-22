@@ -1,6 +1,6 @@
 /**
  * \file borg-item-enchant.h
- * \brief Declare borg_enchanting()
+ * \brief Declarations for Borg item enchant actions and policy
  *
  * Copyright (c) 1997 Ben Harrison, James E. Wilson, Robert A. Koeneke
  * Copyright (c) 2007-9 Andi Sidwell, Chris Carr, Ed Graham, Erik Osheim
@@ -33,6 +33,7 @@
 extern bool borg_enchanting(void);
 extern void borg_pick_armor(int i);
 extern void borg_pick_weapon(int i);
+extern int borg_enchant_bonus_limit(bool can_enchant, bool ammunition);
 
 #endif
 #endif

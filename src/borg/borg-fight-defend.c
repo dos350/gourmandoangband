@@ -157,6 +157,7 @@ static void borg_log_spellpath(void)
 static int borg_defend_aux_bless(int p1)
 {
     int        fail_allowed = 25;
+    int        live_entry;
     borg_grid *ag           = &borg_grids[borg.c.y][borg.c.x];
 
     int i;
@@ -177,7 +178,10 @@ static int borg_defend_aux_bless(int p1)
         return 0;
 
     /* no spell */
-    if (!borg_spell_okay_fail(BLESS, fail_allowed)
+    live_entry = borg_choose_timed_inc_spell_entry(
+        TMD_BLESSED, fail_allowed);
+
+    if (live_entry < 0
         && !borg_equips_item(act_blessing, true)
         && !borg_equips_item(act_blessing2, true)
         && !borg_equips_item(act_blessing3, true)
@@ -224,7 +228,8 @@ static int borg_defend_aux_bless(int p1)
         borg.no_rest_prep = 11000;
 
         /* do it! */
-        if (borg_spell(BLESS) || borg_activate_item(act_blessing)
+        if ((live_entry >= 0 && borg_spell_by_index(live_entry))
+            || borg_activate_item(act_blessing)
             || borg_activate_item(act_blessing2)
             || borg_activate_item(act_blessing3)
             || borg_read_scroll(sv_scroll_blessing)
@@ -242,6 +247,7 @@ static int borg_defend_aux_bless(int p1)
 static int borg_defend_aux_speed(int p1)
 {
     int  p2           = 0;
+    int  live_entry;
     bool good_speed   = false;
     bool speed_spell  = false;
     bool speed_staff  = false;
@@ -270,7 +276,11 @@ static int borg_defend_aux_speed(int p1)
                 fail_allowed += 10;
 
     /* only cast defense spells if fail rate is not too high */
-    if (borg_spell_okay_fail(HASTE_SELF, fail_allowed))
+    live_entry = borg_choose_timed_inc_spell_entry(
+        TMD_FAST, fail_allowed);
+
+    if (live_entry >= 0
+        || borg_spell_okay_fail(HASTE_SELF, fail_allowed))
         speed_spell = true;
 
     /* staff must have charges */
@@ -370,7 +380,8 @@ static int borg_defend_aux_speed(int p1)
         borg.no_rest_prep = borg.trait[BI_CLEVEL] * 1000;
 
         /* do it! */
-        if (borg_zap_rod(sv_rod_speed) || borg_activate_item(act_haste)
+        if ((live_entry >= 0 && borg_spell_by_index(live_entry))
+            || borg_zap_rod(sv_rod_speed) || borg_activate_item(act_haste)
             || borg_activate_item(act_haste1) || borg_activate_item(act_haste2)
             || borg_use_staff(sv_staff_speed)
             || borg_quaff_potion(sv_potion_speed))
@@ -542,10 +553,10 @@ static int borg_defend_aux_resist_fecap(int p1)
 /* fire */
 static int borg_defend_aux_resist_f(int p1)
 {
-
     int  p2           = 0;
     int  fail_allowed = 25;
     bool save_fire    = false;
+    int  live_entry;
 
     save_fire         = borg.temp.res_fire;
 
@@ -569,7 +580,11 @@ static int borg_defend_aux_resist_f(int p1)
             if (p1 < borg.avoidance / 3)
                 fail_allowed += 10;
 
-    if (!borg_spell_okay_fail(RESISTANCE, fail_allowed)
+    live_entry = borg_choose_timed_inc_spell_entry(
+        TMD_OPP_FIRE, fail_allowed);
+
+    if (live_entry < 0
+        && !borg_spell_okay_fail(RESISTANCE, fail_allowed)
         && !borg_spell_okay_fail(RESIST_FIRE_SPELL, fail_allowed)
         && !borg_spell_okay_fail(RESIST_HEAT_AND_COLD, fail_allowed)
         && !borg_equips_item(act_resist_all, true)
@@ -619,6 +634,8 @@ static int borg_defend_aux_resist_f(int p1)
         if (borg_activate_item(act_resist_all)
             || borg_activate_item(act_resist_fire)
             || borg_activate_item(act_rage_bless_resist)
+            || (live_entry >= 0
+                && borg_spell_by_index(live_entry))
             || borg_spell_fail(RESISTANCE, fail_allowed)
             || borg_spell_fail(RESIST_FIRE_SPELL, fail_allowed)
             || borg_spell_fail(RESIST_HEAT_AND_COLD, fail_allowed)
@@ -641,6 +658,7 @@ static int borg_defend_aux_resist_c(int p1)
     int  p2           = 0;
     int  fail_allowed = 25;
     bool save_cold    = false;
+    int  live_entry;
 
     if (borg.temp.res_cold)
         return 0;
@@ -662,7 +680,11 @@ static int borg_defend_aux_resist_c(int p1)
             if (p1 < borg.avoidance / 3)
                 fail_allowed += 10;
 
-    if (!borg_spell_okay_fail(RESISTANCE, fail_allowed)
+    live_entry = borg_choose_timed_inc_spell_entry(
+        TMD_OPP_COLD, fail_allowed);
+
+    if (live_entry < 0
+        && !borg_spell_okay_fail(RESISTANCE, fail_allowed)
         && !borg_spell_okay_fail(RESIST_COLD_SPELL, fail_allowed)
         && !borg_spell_okay_fail(RESIST_HEAT_AND_COLD, fail_allowed)
         && !borg_equips_item(act_resist_all, true)
@@ -714,6 +736,8 @@ static int borg_defend_aux_resist_c(int p1)
         if (borg_activate_item(act_resist_all)
             || borg_activate_item(act_rage_bless_resist)
             || borg_activate_item(act_resist_cold)
+            || (live_entry >= 0
+                && borg_spell_by_index(live_entry))
             || borg_spell_fail(RESISTANCE, fail_allowed)
             || borg_spell_fail(RESIST_COLD_SPELL, fail_allowed)
             || borg_spell_fail(RESIST_HEAT_AND_COLD, fail_allowed)
@@ -736,6 +760,7 @@ static int borg_defend_aux_resist_a(int p1)
     int  p2           = 0;
     int  fail_allowed = 25;
     bool save_acid    = false;
+    int  live_entry;
 
     if (borg.temp.res_acid)
         return 0;
@@ -757,7 +782,11 @@ static int borg_defend_aux_resist_a(int p1)
             if (p1 < borg.avoidance / 3)
                 fail_allowed += 10;
 
-    if (!borg_spell_okay_fail(RESISTANCE, fail_allowed)
+    live_entry = borg_choose_timed_inc_spell_entry(
+        TMD_OPP_ACID, fail_allowed);
+
+    if (live_entry < 0
+        && !borg_spell_okay_fail(RESISTANCE, fail_allowed)
         && !borg_equips_item(act_resist_acid, true)
         && !borg_equips_item(act_resist_all, true)
         && !borg_equips_item(act_rage_bless_resist, true)
@@ -787,7 +816,8 @@ static int borg_defend_aux_resist_a(int p1)
         borg_note("# Attempting to cast RAcid");
 
         /* do it! */
-        if (borg_spell(RESISTANCE)) {
+        if ((live_entry >= 0 && borg_spell_by_index(live_entry))
+            || borg_spell(RESISTANCE)) {
             return (p1 - p2);
         }
 
@@ -819,6 +849,7 @@ static int borg_defend_aux_resist_e(int p1)
     int  p2           = 0;
     int  fail_allowed = 25;
     bool save_elec    = false;
+    int  live_entry;
 
     if (borg.temp.res_elec)
         return 0;
@@ -840,7 +871,11 @@ static int borg_defend_aux_resist_e(int p1)
             if (p1 < borg.avoidance / 3)
                 fail_allowed += 10;
 
-    if (!borg_spell_okay_fail(RESISTANCE, fail_allowed)
+    live_entry = borg_choose_timed_inc_spell_entry(
+        TMD_OPP_ELEC, fail_allowed);
+
+    if (live_entry < 0
+        && !borg_spell_okay_fail(RESISTANCE, fail_allowed)
         && !borg_equips_item(act_resist_elec, true)
         && !borg_equips_item(act_resist_all, true)
         && !borg_equips_item(act_rage_bless_resist, true)
@@ -871,7 +906,8 @@ static int borg_defend_aux_resist_e(int p1)
         borg_note("# Attempting to cast RAcid");
 
         /* do it! */
-        if (borg_spell(RESISTANCE)) {
+        if ((live_entry >= 0 && borg_spell_by_index(live_entry))
+            || borg_spell(RESISTANCE)) {
             return (p1 - p2);
         }
 
@@ -903,6 +939,7 @@ static int borg_defend_aux_resist_p(int p1)
     int  p2           = 0;
     int  fail_allowed = 25;
     bool save_poison  = false;
+    int  live_entry;
 
     if (borg.temp.res_pois)
         return 0;
@@ -924,7 +961,11 @@ static int borg_defend_aux_resist_p(int p1)
             if (p1 < borg.avoidance / 3)
                 fail_allowed += 10;
 
-    if (!borg_spell_okay_fail(RESIST_POISON, fail_allowed)
+    live_entry = borg_choose_timed_inc_spell_entry(
+        TMD_OPP_POIS, fail_allowed);
+
+    if (live_entry < 0
+        && !borg_spell_okay_fail(RESIST_POISON, fail_allowed)
         && !borg_equips_item(act_resist_pois, true)
         && !borg_equips_item(act_resist_all, true)
         && !borg_equips_item(act_rage_bless_resist, true)
@@ -954,7 +995,8 @@ static int borg_defend_aux_resist_p(int p1)
         borg_note("# Attempting to cast RPois");
 
         /* do it! */
-        if (borg_spell_fail(RESIST_POISON, fail_allowed)
+        if ((live_entry >= 0 && borg_spell_by_index(live_entry))
+            || borg_spell_fail(RESIST_POISON, fail_allowed)
             || borg_activate_item(act_resist_pois)
             || borg_activate_item(act_resist_all)
             || borg_activate_item(act_rage_bless_resist)
@@ -976,6 +1018,7 @@ static int borg_defend_aux_prot_evil(int p1)
 {
     int        p2           = 0;
     int        fail_allowed = 25;
+    int        live_entry;
     bool       pfe_spell    = false;
     borg_grid *ag           = &borg_grids[borg.c.y][borg.c.x];
 
@@ -1000,7 +1043,11 @@ static int borg_defend_aux_prot_evil(int p1)
             if (p1 < borg.avoidance / 3)
                 fail_allowed += 10;
 
-    if (borg_spell_okay_fail(PROTECTION_FROM_EVIL, fail_allowed))
+    live_entry = borg_choose_timed_inc_spell_entry(
+        TMD_PROTEVIL, fail_allowed);
+
+    if (live_entry >= 0
+        || borg_spell_okay_fail(PROTECTION_FROM_EVIL, fail_allowed))
         pfe_spell = true;
 
     if (0 <= borg_slot(TV_SCROLL, sv_scroll_protection_from_evil))
@@ -1044,7 +1091,8 @@ static int borg_defend_aux_prot_evil(int p1)
         borg_note("# Attempting to cast PFE");
 
         /* do it! */
-        if (borg_spell_fail(PROTECTION_FROM_EVIL, fail_allowed)
+        if ((live_entry >= 0 && borg_spell_by_index(live_entry))
+            || borg_spell_fail(PROTECTION_FROM_EVIL, fail_allowed)
             || borg_activate_item(act_protevil)
             || borg_read_scroll(sv_scroll_protection_from_evil))
 
@@ -1064,6 +1112,7 @@ static int borg_defend_aux_shield(int p1)
 {
     int p2           = 0;
     int fail_allowed = 25;
+    int live_entry;
 
     /* if already protected */
     if (borg.temp.shield)
@@ -1081,9 +1130,12 @@ static int borg_defend_aux_shield(int p1)
     else if (p1 < borg.avoidance / 3)
         fail_allowed += 10;
 
+    live_entry = borg_choose_timed_inc_spell_entry(
+        TMD_SHIELD, fail_allowed);
+
     if (borg.has[kv_mush_stoneskin] <= 0
         && !borg_equips_item(act_shroom_stone, true)
-        && !borg_spell_okay_fail(SHIELD_SPELL, fail_allowed))
+        && live_entry < 0)
         return 0;
 
     /* pretend we are protected and look again */
@@ -1108,7 +1160,8 @@ static int borg_defend_aux_shield(int p1)
         borg_note("# Attempting to use Shield");
 
         /* do it! */
-        if (borg_spell_fail(SHIELD_SPELL, fail_allowed)
+        if ((live_entry >= 0 && borg_spell_by_index(live_entry))
+            || borg_spell_fail(SHIELD_SPELL, fail_allowed)
             || borg_eat(TV_MUSHROOM, sv_mush_stoneskin)
             || borg_activate_item(act_shroom_stone)) {
             /* No resting to recoup mana */
@@ -1308,6 +1361,7 @@ static int borg_defend_aux_tele_away(int p1)
 static int borg_defend_aux_hero(int p1)
 {
     int  fail_allowed = 15;
+    int live_entry;
     bool potion, spell;
 
     /* already hero */
@@ -1320,8 +1374,12 @@ static int borg_defend_aux_hero(int p1)
         return 0;
 
     /* Heroism part of the heroism spell only kicks in after level 19 */
-    spell = borg_spell_okay_fail(HEROISM, fail_allowed)
-            && borg.trait[BI_CLEVEL] >= borg_heroism_level();
+    live_entry = borg_choose_timed_inc_spell_entry(
+        TMD_HERO, fail_allowed);
+    spell = ((live_entry >= 0
+                && borg.trait[BI_CLEVEL] >= borg_heroism_level())
+            || (borg_spell_okay_fail(HEROISM, fail_allowed)
+                && borg.trait[BI_CLEVEL] >= borg_heroism_level()));
     potion = (-1 != borg_slot(TV_POTION, sv_potion_heroism));
     if (!potion && !spell)
         return 0;
@@ -1340,7 +1398,8 @@ static int borg_defend_aux_hero(int p1)
         borg_note("# Attempting to cast Hero");
 
         /* do it! */
-        if ((spell && borg_spell(HEROISM))
+        if ((live_entry >= 0 && borg_spell_by_index(live_entry))
+            || (spell && borg_spell(HEROISM))
             || borg_quaff_potion(sv_potion_heroism)) {
             /* No resting to recoup mana */
             borg.no_rest_prep = 10000;
@@ -1402,6 +1461,7 @@ static int borg_defend_aux_regen(int p1)
 static int borg_defend_aux_berserk(int p1)
 {
     int fail_allowed = 15;
+    int live_entry;
 
     /* already berserk */
     if (borg.temp.berserk)
@@ -1412,7 +1472,11 @@ static int borg_defend_aux_berserk(int p1)
         || borg.trait[BI_ISFORGET])
         return 0;
 
-    if (!borg_spell_okay_fail(BERSERK_STRENGTH, fail_allowed)
+    live_entry = borg_choose_timed_inc_spell_entry(
+        TMD_SHERO, fail_allowed);
+
+    if (live_entry < 0
+        && !borg_spell_okay_fail(BERSERK_STRENGTH, fail_allowed)
         && -1 == borg_slot(TV_POTION, sv_potion_berserk)
         && !borg_equips_item(act_berserker, true)
         && !borg_equips_item(act_rage_bless_resist, true)
@@ -1431,7 +1495,8 @@ static int borg_defend_aux_berserk(int p1)
             return 5;
 
         /* do it! */
-        if (borg_spell(BERSERK_STRENGTH) || borg_activate_item(act_berserker)
+        if ((live_entry >= 0 && borg_spell_by_index(live_entry))
+            || borg_activate_item(act_berserker)
             || borg_activate_item(act_rage_bless_resist)
             || borg_activate_item(act_shero)
             || borg_quaff_potion(sv_potion_berserk))
@@ -2684,6 +2749,7 @@ static int borg_defend_aux_banishment(int p1)
 static int borg_defend_aux_inviso(int p1)
 {
     int        fail_allowed = 25;
+    int        live_entry;
     borg_grid *ag           = &borg_grids[borg.c.y][borg.c.x];
 
     /* no need */
@@ -2699,11 +2765,15 @@ static int borg_defend_aux_inviso(int p1)
     if (p1 > borg.avoidance * 2)
         return 0;
 
+    live_entry = borg_choose_timed_inc_spell_entry(
+        TMD_SINVIS, fail_allowed);
+
     /* Do I have anything that will work? */
     if (-1 == borg_slot(TV_POTION, sv_potion_detect_invis)
         && -1 == borg_slot(TV_SCROLL, sv_scroll_detect_invis)
         && !borg_equips_staff_fail(sv_staff_detect_invis)
         && !borg_equips_staff_fail(sv_staff_detect_evil)
+        && live_entry < 0
         && !borg_spell_okay_fail(SENSE_INVISIBLE, fail_allowed)
         && !borg_spell_okay_fail(DETECTION, fail_allowed)
         && !borg_spell_okay_fail(REVEAL_MONSTERS, fail_allowed)
@@ -2744,7 +2814,8 @@ static int borg_defend_aux_inviso(int p1)
         return (10);
     }
     /* long time */
-    if (borg_spell_fail(SENSE_INVISIBLE, fail_allowed)) {
+    if ((live_entry >= 0 && borg_spell_by_index(live_entry))
+        || borg_spell_fail(SENSE_INVISIBLE, fail_allowed)) {
         borg.see_inv      = 30000;
         borg.no_rest_prep = 16000;
         return (10);
@@ -3569,6 +3640,8 @@ bool borg_defend(int p1)
     /* refresh it (if you can) */
     if (borg.resistance && borg.resistance < (borg_game_ratio * 2)) {
         int p;
+        int live_entry
+            = borg_choose_resistance_spell_entry(15);
 
         /* check 'true' danger. This will make sure we do not */
         /* refresh our Resistance if no-one is around */
@@ -3578,7 +3651,9 @@ bool borg_defend(int p1)
         borg_attacking = false;
         if (p > borg_fear_region[borg.c.y / 11][borg.c.x / 11]
             || borg.near.unique) {
-            if (borg_spell(RESISTANCE)) {
+            if ((live_entry >= 0
+                    && borg_spell_by_index(live_entry))
+                || borg_spell(RESISTANCE)) {
                 borg_note(format("# Refreshing Resistance.  "
                                  "borg.resistance=%d, player->=%d, (ratio=%d)",
                     borg.resistance, player->timed[TMD_OPP_ACID],

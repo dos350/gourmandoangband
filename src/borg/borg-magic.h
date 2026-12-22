@@ -88,6 +88,8 @@ enum borg_spells {
     REMOVE_HUNGER,
     STINKING_CLOUD,
     CONFUSE_MONSTER,
+    BEDLAM,
+    POLYMORPH_OTHER,
     HOLD_MONSTER,
     SLOW_MONSTER,
     CURE_POISON,
@@ -281,6 +283,16 @@ extern int borg_spell_stat(void);
 extern bool borg_spell_legal(const enum borg_spells spell);
 
 /*
+ * Estimate average damage from the selected live attack spell.
+ */
+extern int borg_get_spell_attack_damage(const enum borg_spells spell);
+
+/*
+ * Estimate the live radius of the selected ball spell.
+ */
+extern int borg_get_spell_attack_radius(const enum borg_spells spell);
+
+/*
  * Choose the smallest live healing spell that covers the missing HP.
  */
 extern enum borg_spells borg_choose_healing_spell(
@@ -299,9 +311,30 @@ extern int borg_choose_teleport_spell_entry(
     int allow_fail, bool phase_only);
 
 /*
- * Choose an exact live spell entry that cures a timed condition.
+ * Cast an eligible exact live spell entry that cures a timed condition.
  */
-extern int borg_choose_cure_spell_entry(int timed_effect, int allow_fail);
+extern bool borg_cast_cure_spell(int timed_effect, int allow_fail);
+
+/*
+ * Cast an eligible exact live spell entry that restores a stat or experience.
+ */
+extern bool borg_cast_restore_stat_spell(
+    int stat, int allow_fail);
+extern bool borg_cast_restore_exp_spell(int allow_fail);
+
+/*
+ * Check whether the live spellbook contains a known restoration effect.
+ */
+extern bool borg_spell_restores_stat_legal(int stat);
+extern bool borg_spell_restores_exp_legal(void);
+
+/*
+ * Choose or cast an exact live spell entry with a timed-increase effect.
+ */
+extern int borg_choose_timed_inc_spell_entry(
+    int timed_effect, int allow_fail);
+extern bool borg_cast_timed_inc_spell(int timed_effect, int allow_fail);
+extern int borg_choose_resistance_spell_entry(int allow_fail);
 
 /*
  * Determine if borg can cast a given spell (right now)
@@ -362,6 +395,11 @@ extern bool borg_spell_legal_fail(const enum borg_spells spell, int allow_fail);
  * Find the fail rate for a spell
  */
 extern int borg_spell_fail_rate(const enum borg_spells spell);
+
+/*
+ * Get core failure rate from current player state and mana shortfall.
+ */
+extern int borg_spell_fail_rate_current(const enum borg_spells spell);
 
 /*
  * Initialize the book information

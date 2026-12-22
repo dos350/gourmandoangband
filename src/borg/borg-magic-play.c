@@ -85,7 +85,6 @@ static bool borg_is_armor(const borg_item *item)
 static bool borg_is_weapon(const borg_item *item)
 {
     return item->iqty && item->ident && !item->cursed
-        && !item->art_idx && !item->ego_idx
         && (item->tval == TV_BOW || item->tval == TV_DIGGING
             || item->tval == TV_HAFTED || item->tval == TV_POLEARM
             || item->tval == TV_SWORD);
@@ -95,40 +94,126 @@ static int borg_enchant_target(int spell_num)
 {
     const struct class_spell *cspell = spell_by_index(player, spell_num);
     bool armor = false;
-    const struct effect *eff = cspell->effect;
+    bool weapon = false;
+    bool to_hit = false;
+    bool to_dam = false;
+    int enchant_effects = 0;
+    const struct effect *eff;
 
-    while (eff != NULL) {
-        if (eff->index == EF_ENCHANT && eff->subtype == ENCH_TOAC) {
+    for (eff = cspell->effect; eff != NULL; eff = eff->next) {
+        if (eff->index != EF_ENCHANT)
+            continue;
+
+        enchant_effects++;
+        if (eff->subtype & ENCH_TOAC)
             armor = true;
-            break;
+        if (eff->subtype & ENCH_TOHIT) {
+            weapon = true;
+            to_hit = true;
         }
-        eff = eff->next;
+        if (eff->subtype & ENCH_TODAM) {
+            weapon = true;
+            to_dam = true;
+        }
     }
+
+    /* The probe currently answers one item prompt per spell. */
+    if (enchant_effects != 1 || armor == weapon)
+        return -1;
 
     if (armor) {
+        bool can_enchant = borg_spell_okay_fail(ENCHANT_ARMOUR, 65)
+            || borg.trait[BI_AENCH_SARM] >= 1;
+        int limit = borg_enchant_bonus_limit(can_enchant, false);
+        int target = -1;
+        int target_bonus = 999;
+
         for (int i = 0; i < QUIVER_START; i++) {
-            if (borg_is_armor(&borg_items[i]))
-                return i;
+            borg_item *item = &borg_items[i];
+
+            if (!borg_is_armor(item) || item->to_a >= limit)
+                continue;
+
+            if (target < 0 || item->to_a < target_bonus) {
+                target = i;
+                target_bonus = item->to_a;
+            }
         }
+
+        return target;
     } else {
-        for (int i = 0; i < INVEN_WIELD; i++) {
-            if (borg_is_weapon(&borg_items[i]))
-                return i;
+        bool can_enchant = borg_spell_okay_fail(ENCHANT_WEAPON, 65)
+            || borg.trait[BI_AENCH_SWEP] >= 1;
+        int limit = borg_enchant_bonus_limit(can_enchant, false);
+        int target = -1;
+        int target_bonus = 999;
+
+        for (int i = 0; i < QUIVER_START; i++) {
+            borg_item *item = &borg_items[i];
+            int bonus;
+            bool needs_enchant = false;
+
+            if (!borg_is_weapon(item) || item->tval == TV_DIGGING)
+                continue;
+
+            bonus = 0;
+            if (to_hit && item->to_h < limit) {
+                bonus += item->to_h;
+                needs_enchant = true;
+            }
+            if (to_dam && item->to_d < limit) {
+                bonus += item->to_d;
+                needs_enchant = true;
+            }
+            if (!needs_enchant)
+                continue;
+
+            if (target < 0 || bonus < target_bonus) {
+                target = i;
+                target_bonus = bonus;
+            }
         }
 
-        if (borg_is_weapon(&borg_items[INVEN_WIELD]))
-            return INVEN_WIELD;
+        if (target >= 0)
+            return target;
 
+        /* Match the normal enchant action's requirements for quiver ammo. */
+        if (borg.trait[BI_AMMO_POWER] < 3
+            || (!borg_items[INVEN_BOW].art_idx
+                && !borg_items[INVEN_BOW].ego_idx))
+            return -1;
+
+        limit = borg_enchant_bonus_limit(can_enchant, true);
         for (int i = QUIVER_START; i < QUIVER_END; i++) {
             borg_item *item = &borg_items[i];
-            if (item->iqty >= 5 && item->ident
-                && item->tval == borg.trait[BI_AMMO_TVAL]
-                && item->ego_idx == 0 && item->art_idx == 0)
-                return i;
-        }
-    }
+            int bonus;
+            bool needs_enchant = false;
 
-    return -1;
+            if (item->iqty < 5 || !item->ident
+                || item->tval != borg.trait[BI_AMMO_TVAL]
+                || item->ego_idx || item->art_idx)
+                continue;
+
+            bonus = 0;
+            if (to_hit && item->to_h < limit) {
+                bonus += item->to_h;
+                needs_enchant = true;
+            }
+            if (to_dam && item->to_d < limit) {
+                bonus += item->to_d;
+                needs_enchant = true;
+            }
+            if (!needs_enchant)
+                continue;
+
+            if (target < 0 || bonus < target_bonus) {
+                target = i;
+                target_bonus = bonus;
+            }
+        }
+
+        return target;
+    }
 }
 
 static bool borg_probe_enchant(int spell_num)

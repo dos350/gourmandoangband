@@ -33,6 +33,14 @@
 #include "borg-trait.h"
 #include "borg.h"
 
+int borg_enchant_bonus_limit(bool can_enchant, bool ammunition)
+{
+    if (!can_enchant)
+        return 8;
+
+    return ammunition ? 10 : borg_cfg[BORG_ENCHANT_LIMIT];
+}
+
 /*
  * select the given armor
  */
@@ -113,6 +121,7 @@ static bool borg_enchant_to_a(void)
 {
     int i, b_i = -1;
     int a, b_a = 99;
+    int enchant_limit;
 
     /* Nothing to enchant */
     if (!borg.trait[BI_NEED_ENCHANT_TO_A])
@@ -121,6 +130,11 @@ static bool borg_enchant_to_a(void)
     /* Need "enchantment" ability */
     if ((!borg.trait[BI_AENCH_ARM]) && (!borg.trait[BI_AENCH_SARM]))
         return false;
+
+    enchant_limit = borg_enchant_bonus_limit(
+        borg_spell_okay_fail(ENCHANT_ARMOUR, 65)
+            || borg.trait[BI_AENCH_SARM] >= 1,
+        false);
 
     /* Look for armor that needs enchanting */
     for (i = INVEN_BODY; i < INVEN_TOTAL; i++) {
@@ -137,15 +151,8 @@ static bool borg_enchant_to_a(void)
         /* Obtain the bonus */
         a = item->to_a;
 
-        /* Skip "boring" items */
-        if (borg_spell_okay_fail(ENCHANT_ARMOUR, 65)
-            || borg.trait[BI_AENCH_SARM] >= 1) {
-            if (a >= borg_cfg[BORG_ENCHANT_LIMIT])
-                continue;
-        } else {
-            if (a >= 8)
-                continue;
-        }
+        if (a >= enchant_limit)
+            continue;
 
         /* Find the least enchanted item */
         if ((b_i >= 0) && (b_a < a))
@@ -181,6 +188,8 @@ static bool borg_enchant_to_h(void)
 {
     int i, b_i = -1;
     int a, s_a, b_a = 99;
+    int enchant_limit, ammo_enchant_limit;
+    bool can_enchant;
 
     /* Nothing to enchant */
     if (!borg.trait[BI_NEED_ENCHANT_TO_H] && !enchant_weapon_swap_to_h)
@@ -189,6 +198,11 @@ static bool borg_enchant_to_h(void)
     /* Need "enchantment" ability */
     if ((!borg.trait[BI_AENCH_TOH]) && (!borg.trait[BI_AENCH_SWEP]))
         return false;
+
+    can_enchant = borg_spell_okay_fail(ENCHANT_WEAPON, 65)
+        || borg.trait[BI_AENCH_SWEP] >= 1;
+    enchant_limit = borg_enchant_bonus_limit(can_enchant, false);
+    ammo_enchant_limit = borg_enchant_bonus_limit(can_enchant, true);
 
     /* Look for a weapon that needs enchanting */
     for (i = INVEN_WIELD; i <= INVEN_BOW; i++) {
@@ -209,15 +223,8 @@ static bool borg_enchant_to_h(void)
         /* Obtain the bonus */
         a = item->to_h;
 
-        /* Skip "boring" items */
-        if (borg_spell_okay_fail(ENCHANT_WEAPON, 65)
-            || borg.trait[BI_AENCH_SWEP] >= 1) {
-            if (a >= borg_cfg[BORG_ENCHANT_LIMIT])
-                continue;
-        } else {
-            if (a >= 8)
-                continue;
-        }
+        if (a >= enchant_limit)
+            continue;
 
         /* Most classes store the enchants until they get
          * a 3x shooter (like a long bow).
@@ -253,15 +260,8 @@ static bool borg_enchant_to_h(void)
             /* Obtain the bonus */
             s_a = item->to_h;
 
-            /* Skip items that are already enchanted */
-            if (borg_spell_okay_fail(ENCHANT_WEAPON, 65)
-                || borg.trait[BI_AENCH_SWEP] >= 1) {
-                if (s_a >= borg_cfg[BORG_ENCHANT_LIMIT])
-                    skip = true;
-            } else {
-                if (s_a >= 8)
-                    skip = true;
-            }
+            if (s_a >= enchant_limit)
+                skip = true;
 
             /* Find the least enchanted item */
             if (b_a > s_a && !skip) {
@@ -300,15 +300,8 @@ static bool borg_enchant_to_h(void)
             /* Obtain the bonus  */
             a = item->to_h;
 
-            /* Skip items that are already enchanted */
-            if (borg_spell_okay_fail(ENCHANT_WEAPON, 65)
-                || borg.trait[BI_AENCH_SWEP] >= 1) {
-                if (a >= 10)
-                    continue;
-            } else {
-                if (a >= 8)
-                    continue;
-            }
+            if (a >= ammo_enchant_limit)
+                continue;
 
             /* Find the least enchanted item */
             if ((b_i >= 0) && (b_a < a))
@@ -345,6 +338,8 @@ static bool borg_enchant_to_d(void)
 {
     int i, b_i = -1;
     int a, s_a, b_a = 99;
+    int enchant_limit, ammo_enchant_limit;
+    bool can_enchant;
 
     /* Nothing to enchant */
     if (!borg.trait[BI_NEED_ENCHANT_TO_D] && !enchant_weapon_swap_to_d)
@@ -353,6 +348,11 @@ static bool borg_enchant_to_d(void)
     /* Need "enchantment" ability */
     if ((!borg.trait[BI_AENCH_TOD]) && (!borg.trait[BI_AENCH_SWEP]))
         return false;
+
+    can_enchant = borg_spell_okay_fail(ENCHANT_WEAPON, 65)
+        || borg.trait[BI_AENCH_SWEP] >= 1;
+    enchant_limit = borg_enchant_bonus_limit(can_enchant, false);
+    ammo_enchant_limit = borg_enchant_bonus_limit(can_enchant, true);
 
     /* Look for a weapon that needs enchanting */
     for (i = INVEN_WIELD; i <= INVEN_BOW; i++) {
@@ -373,15 +373,8 @@ static bool borg_enchant_to_d(void)
         /* Obtain the bonus */
         a = item->to_d;
 
-        /* Skip "boring" items */
-        if (borg_spell_okay_fail(ENCHANT_WEAPON, 65)
-            || borg.trait[BI_AENCH_SWEP] >= 1) {
-            if (a >= borg_cfg[BORG_ENCHANT_LIMIT])
-                continue;
-        } else {
-            if (a >= 8)
-                continue;
-        }
+        if (a >= enchant_limit)
+            continue;
 
         /* Most classes store the enchants until they get
          * a 3x shooter (like a long bow).
@@ -417,15 +410,8 @@ static bool borg_enchant_to_d(void)
             /* Obtain the bonus */
             s_a = item->to_d;
 
-            /* Skip "boring" items */
-            if (borg_spell_okay_fail(ENCHANT_WEAPON, 65)
-                || borg.trait[BI_AENCH_SWEP] >= 1) {
-                if (s_a >= borg_cfg[BORG_ENCHANT_LIMIT])
-                    skip = true;
-            } else {
-                if (s_a >= 8)
-                    skip = true;
-            }
+            if (s_a >= enchant_limit)
+                skip = true;
 
             /* Find the least enchanted item */
             if (b_a > s_a && !skip) {
@@ -470,15 +456,8 @@ static bool borg_enchant_to_d(void)
             /* Obtain the bonus  */
             a = item->to_d;
 
-            /* Skip items that are already enchanted */
-            if (borg_spell_okay_fail(ENCHANT_WEAPON, 65)
-                || borg.trait[BI_AENCH_SWEP] >= 1) {
-                if (a >= 10)
-                    continue;
-            } else {
-                if (a >= 8)
-                    continue;
-            }
+            if (a >= ammo_enchant_limit)
+                continue;
 
             /* Find the least enchanted item */
             if ((b_i >= 0) && (b_a < a))

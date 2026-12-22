@@ -1074,7 +1074,8 @@ bool borg_use_things(void)
 
     /* Quaff experience restoration potion */
     if (borg.trait[BI_ISFIXEXP]
-        && (borg_spell(REVITALIZE) || borg_spell(REMEMBRANCE)
+        && (borg_cast_restore_exp_spell(25)
+            || borg_spell(REVITALIZE) || borg_spell(REMEMBRANCE)
             || (borg.trait[BI_CURHP] > 90 && borg_spell(UNHOLY_REPRIEVE))
             || borg_activate_item(act_restore_exp)
             || borg_activate_item(act_restore_st_lev)
@@ -1082,6 +1083,21 @@ bool borg_use_things(void)
             || borg_quaff_potion(sv_potion_restore_life))) {
         return true;
     }
+
+    /* Cast a live restoration spell for a drained stat. */
+    if ((borg.trait[BI_ISFIXSTR]
+            && borg_cast_restore_stat_spell(STAT_STR, 25))
+        || (borg.trait[BI_ISFIXINT]
+            && borg_cast_restore_stat_spell(STAT_INT, 25))
+        || (borg.trait[BI_ISFIXWIS]
+            && borg_cast_restore_stat_spell(STAT_WIS, 25))
+        || (borg.trait[BI_ISFIXDEX]
+            && borg_cast_restore_stat_spell(STAT_DEX, 25))
+        || (borg.trait[BI_ISFIXCON]
+            && borg_cast_restore_stat_spell(STAT_CON, 25))
+        || (borg.trait[BI_ISFIXALL]
+            && borg_cast_restore_stat_spell(-1, 25)))
+        return true;
 
     /* just drink the stat gains, at this dlevel we won't need cash */
     if (borg_quaff_potion(sv_potion_inc_str)

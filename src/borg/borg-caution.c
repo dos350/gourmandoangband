@@ -157,7 +157,8 @@ static bool borg_heal(int danger)
                 || borg_spell(CURE_MORTAL_WOUNDS)
                 || borg_use_staff_fail(sv_staff_healing)
                 || borg_activate_item(act_cure_confusion)
-                || borg_use_staff_fail(sv_staff_curing))) {
+                || borg_use_staff_fail(sv_staff_curing)
+                || borg_cast_cure_spell(TMD_CONFUSED, 25))) {
             borg_note("# Fixing Confusion. Level 2");
             return true;
         }
@@ -222,7 +223,8 @@ static bool borg_heal(int danger)
                 || borg_spell(CURE_MORTAL_WOUNDS)
                 || borg_use_staff_fail(sv_staff_healing)
                 || borg_use_staff_fail(sv_staff_curing)
-                || borg_quaff_potion(sv_potion_healing)) {
+                || borg_quaff_potion(sv_potion_healing)
+                || borg_cast_cure_spell(TMD_BLIND, 25)) {
                 borg_note("# Fixing Blindness.");
                 return true;
             }
@@ -531,7 +533,8 @@ static bool borg_heal(int danger)
      */
     if (borg.trait[BI_ISPOISONED]
         && (borg.trait[BI_CURHP] < borg.trait[BI_MAXHP] / 2)) {
-        if (borg_spell_fail(CURE_POISON, 60)
+        if (borg_cast_cure_spell(TMD_POISONED, 60)
+            || borg_spell_fail(CURE_POISON, 60)
             || borg_spell_fail(HERBAL_CURING, 60)
             || borg_quaff_potion(sv_potion_cure_poison)
             || borg_activate_item(act_cure_body)
@@ -571,7 +574,8 @@ static bool borg_heal(int danger)
 
         borg.trait[BI_CURSP] = borg.trait[BI_MAXSP];
 
-        if (borg_spell(CURE_POISON) || borg_spell(HERBAL_CURING)
+        if (borg_cast_cure_spell(TMD_POISONED, 60)
+            || borg_spell(CURE_POISON) || borg_spell(HERBAL_CURING)
             || borg_spell(CURE_CRITICAL_WOUNDS)
             || borg_spell(CURE_MORTAL_WOUNDS)
             || borg_spell(HOLY_WORD) || borg_spell(HEALING)) {
@@ -632,7 +636,8 @@ static bool borg_heal(int danger)
             || borg_quaff_potion(sv_potion_cure_light)
             || borg_quaff_crit(borg.trait[BI_CURHP] < 10)
             || borg_spell(MINOR_HEALING)
-            || borg_quaff_potion(sv_potion_cure_critical)) {
+            || borg_quaff_potion(sv_potion_cure_critical)
+            || borg_cast_cure_spell(TMD_CUT, allow_fail)) {
             return true;
         }
     }
@@ -670,7 +675,8 @@ static bool borg_heal(int danger)
         if (borg_spell(CURE_SERIOUS_WOUNDS)
             || borg_spell(CURE_CRITICAL_WOUNDS)
             || borg_spell(CURE_MORTAL_WOUNDS)
-            || borg_spell(MINOR_HEALING)) {
+            || borg_spell(MINOR_HEALING)
+            || borg_cast_cure_spell(TMD_CUT, 95)) {
             /* verify use of spell */
             /* borg_keypress('y'); */
 
@@ -1920,6 +1926,7 @@ bool borg_caution(void)
             || borg_quaff_potion(sv_potion_boldness)
             || borg_quaff_potion(sv_potion_heroism)
             || borg_quaff_potion(sv_potion_berserk)
+            || borg_cast_cure_spell(TMD_AFRAID, 25)
             || borg_spell_fail(REMOVE_FEAR, 25)
             || borg_spell_fail(BERSERK_STRENGTH, 25) || /* berserk */
             borg_spell_fail(HEROISM, 25) || /* hero */

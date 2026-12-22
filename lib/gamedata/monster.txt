@@ -13353,6 +13353,36 @@ spells:S_AINU
 desc:Azriel's terrible presence chills the heart.  The Angel of Death advances,
 desc: wielding powers that threaten body and soul.
 
+name:Angel with the Scabbed Wings
+base:ainu
+color:r
+speed:130
+hit-points:6666
+hearing:40
+armor-class:220
+sleepiness:10
+depth:72
+rarity:3
+experience:36666
+blow:HIT:HURT:10d10
+blow:HIT:CONFUSE:9d10
+blow:TOUCH:TERRIFY:8d10
+blow:HIT:DISENCHANT:10d5
+flags:UNIQUE | MALE | EVIL
+flags:DROP_4 | DROP_GOOD
+flags:MOVE_BODY | NO_FEAR
+flags:IM_ACID | IM_ELEC | IM_DISEN
+innate-freq:5
+spell-freq:2
+spells:BLIND | CONF | HASTE | SCARE | TELE_AWAY
+spells:BA_DARK | BA_SHAR
+spells:BR_DISE | BR_DARK
+spells:S_AINU
+message-vis:SHRIEK:{name} shouts, 'Rock N Roll sores!'
+message-invis:SHRIEK:You hear a voice shout, 'Rock N Roll sores!'
+desc:A leatherbound fallen angel, trailing a pair of raw, scabbed
+desc: wings.  Its cracked voice promises unholy fame to anyone willing to kneel.
+
 
 ### Dungeon level 73 ###
 

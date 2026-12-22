@@ -1352,7 +1352,7 @@ static int32_t borg_power_inventory(void)
     }
 
     /*** Healing ***/
-    /* !TODO !FIX make sure these numbers make sense for the new classes */
+    /* Class-specific healing stock targets remain strategic heuristics. */
     if (CLASS_IS_FIGHTER(borg.trait[BI_CLASS])
         || borg.trait[BI_CLASS] == CLASS_ROGUE) {
         k = 0;

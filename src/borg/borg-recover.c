@@ -101,7 +101,9 @@ bool borg_recover(void)
             || borg_activate_item(act_cure_full)
             || borg_activate_item(act_cure_full2)
             || borg_activate_item(act_cure_temp)
-            || borg_activate_item(act_heal3) || borg_spell(HEALING)
+            || borg_activate_item(act_heal3)
+            || borg_cast_cure_spell(TMD_STUN, 25)
+            || borg_spell(HEALING)
             || borg_spell(CURE_MORTAL_WOUNDS)
             || borg_spell(CURE_CRITICAL_WOUNDS)
             || borg_spell(CURE_SERIOUS_WOUNDS)
@@ -124,7 +126,9 @@ bool borg_recover(void)
             || borg_activate_item(act_cure_full)
             || borg_activate_item(act_cure_full2)
             || borg_activate_item(act_cure_temp)
-            || borg_activate_item(act_heal3) || borg_spell(HEALING)
+            || borg_activate_item(act_heal3)
+            || borg_cast_cure_spell(TMD_STUN, 25)
+            || borg_spell(HEALING)
             || borg_spell(CURE_MORTAL_WOUNDS)
             || borg_spell(CURE_CRITICAL_WOUNDS)
             || borg_spell(CURE_SERIOUS_WOUNDS)
@@ -139,9 +143,7 @@ bool borg_recover(void)
 
     /* Cure cuts */
     if (borg.trait[BI_ISCUT] && (q < 75)) {
-        int live_cure = borg_choose_cure_spell_entry(TMD_CUT, 25);
-
-        if ((live_cure >= 0 && borg_spell_by_index(live_cure))
+        if (borg_cast_cure_spell(TMD_CUT, 25)
             || borg_activate_item(act_cure_light) || borg_spell(MINOR_HEALING)
             || borg_spell(HEALING) || borg_spell(HERBAL_CURING)
             || borg_spell(HOLY_WORD)) {
@@ -154,9 +156,7 @@ bool borg_recover(void)
 
     /* Cure poison */
     if (borg.trait[BI_ISPOISONED] && (q < 75)) {
-        int live_cure = borg_choose_cure_spell_entry(TMD_POISONED, 25);
-
-        if ((live_cure >= 0 && borg_spell_by_index(live_cure))
+        if (borg_cast_cure_spell(TMD_POISONED, 25)
             || borg_eat(TV_MUSHROOM, sv_mush_fast_recovery)
             || borg_activate_item(act_rem_fear_pois)
             || borg_spell(HERBAL_CURING) || borg_spell(CURE_POISON)) {
@@ -169,9 +169,7 @@ bool borg_recover(void)
 
     /* Cure fear */
     if (borg.trait[BI_ISAFRAID] && !borg.trait[BI_CRSFEAR] && (q < 75)) {
-        int live_cure = borg_choose_cure_spell_entry(TMD_AFRAID, 25);
-
-        if ((live_cure >= 0 && borg_spell_by_index(live_cure))
+        if (borg_cast_cure_spell(TMD_AFRAID, 25)
             || borg_eat(TV_MUSHROOM, sv_mush_cure_mind)
             || borg_activate_item(act_rem_fear_pois) || borg_spell(HEROISM)
             || borg_spell(BERSERK_STRENGTH) || borg_spell(HOLY_WORD)) {
@@ -221,7 +219,9 @@ bool borg_recover(void)
     if (borg.trait[BI_ISFIXEXP]
         && (borg_activate_item(act_restore_exp)
             || borg_activate_item(act_restore_st_lev)
-            || borg_activate_item(act_restore_life) || borg_spell(REVITALIZE)
+            || borg_activate_item(act_restore_life)
+            || borg_cast_restore_exp_spell(25)
+            || borg_spell(REVITALIZE)
             || borg_spell(REMEMBRANCE)
             || (borg.trait[BI_CURHP] > 90 && borg_spell(UNHOLY_REPRIEVE)))) {
         return true;
@@ -231,7 +231,19 @@ bool borg_recover(void)
     if ((borg.trait[BI_ISFIXSTR] || borg.trait[BI_ISFIXINT]
             || borg.trait[BI_ISFIXWIS] || borg.trait[BI_ISFIXDEX]
             || borg.trait[BI_ISFIXCON] || borg.trait[BI_ISFIXALL])
-        && (borg_spell(RESTORATION) || borg_spell(REVITALIZE))) {
+        && ((borg.trait[BI_ISFIXSTR]
+                && borg_cast_restore_stat_spell(STAT_STR, 25))
+            || (borg.trait[BI_ISFIXINT]
+                && borg_cast_restore_stat_spell(STAT_INT, 25))
+            || (borg.trait[BI_ISFIXWIS]
+                && borg_cast_restore_stat_spell(STAT_WIS, 25))
+            || (borg.trait[BI_ISFIXDEX]
+                && borg_cast_restore_stat_spell(STAT_DEX, 25))
+            || (borg.trait[BI_ISFIXCON]
+                && borg_cast_restore_stat_spell(STAT_CON, 25))
+            || borg_cast_restore_stat_spell(-1, 25)
+            || borg_spell(RESTORATION)
+            || borg_spell(REVITALIZE))) {
         return true;
     }
 
@@ -274,9 +286,7 @@ bool borg_recover(void)
 
     /* Cure poison */
     if (borg.trait[BI_ISPOISONED] && (q < 25)) {
-        int live_cure = borg_choose_cure_spell_entry(TMD_POISONED, 25);
-
-        if ((live_cure >= 0 && borg_spell_by_index(live_cure))
+        if (borg_cast_cure_spell(TMD_POISONED, 25)
             || borg_eat(TV_MUSHROOM, sv_mush_fast_recovery)
             || borg_quaff_potion(sv_potion_cure_poison)
             || borg_eat(TV_FOOD, sv_food_waybread)
@@ -292,9 +302,7 @@ bool borg_recover(void)
 
     /* Cure blindness */
     if (borg.trait[BI_ISBLIND] && (q < 25)) {
-        int live_cure = borg_choose_cure_spell_entry(TMD_BLIND, 25);
-
-        if ((live_cure >= 0 && borg_spell_by_index(live_cure))
+        if (borg_cast_cure_spell(TMD_BLIND, 25)
             || borg_eat(TV_MUSHROOM, sv_mush_fast_recovery)
             || borg_eat(TV_FOOD, sv_food_waybread)
             || borg_quaff_potion(sv_potion_cure_light)
@@ -308,9 +316,7 @@ bool borg_recover(void)
 
     /* Cure confusion */
     if (borg.trait[BI_ISCONFUSED] && (q < 25)) {
-        int live_cure = borg_choose_cure_spell_entry(TMD_CONFUSED, 25);
-
-        if ((live_cure >= 0 && borg_spell_by_index(live_cure))
+        if (borg_cast_cure_spell(TMD_CONFUSED, 25)
             || borg_eat(TV_MUSHROOM, sv_mush_cure_mind)
             || borg_quaff_potion(sv_potion_cure_serious)
             || borg_quaff_crit(false) || borg_use_staff_fail(sv_staff_curing)

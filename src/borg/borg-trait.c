@@ -2789,7 +2789,8 @@ static void borg_notice_inventory(void)
     }
 
     /* Handle REMEMBRANCE -- is just as good as Hold Life */
-    if (borg_spell_legal(REMEMBRANCE)
+    if (borg_spell_restores_exp_legal()
+        || borg_spell_legal(REMEMBRANCE)
         || borg_equips_item(act_cure_nonorlybig, false)
         || borg_equips_item(act_restore_exp, false)
         || borg_equips_item(act_restore_st_lev, false)
