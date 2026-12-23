@@ -249,10 +249,7 @@ static int32_t borg_power_equipment(void)
     /*** Reward various things ***/
 
     /* Reward light radius */
-    /* necromancers like the dark */
-    if (borg.trait[BI_CLASS] == CLASS_NECROMANCER)
-        value -= ((borg.trait[BI_LIGHT] - 1) * 10000L);
-    else if (borg.trait[BI_LIGHT] <= 3)
+    if (borg.trait[BI_LIGHT] <= 3)
         value += (borg.trait[BI_LIGHT] * 10000L);
     else if (borg.trait[BI_LIGHT] > 3)
         value += (30000L) + (borg.trait[BI_LIGHT] * 1000);
@@ -598,7 +595,7 @@ static int32_t borg_power_equipment(void)
     if (borg.trait[BI_RDARK] && (borg.trait[BI_MAXDEPTH] + 1 >= 80))
         value += 25000L;
     if ((borg.trait[BI_SPEED] >= 140) && (borg.trait[BI_MAXDEPTH] + 1 >= 80)
-        && borg.trait[BI_CLASS] == CLASS_WARRIOR)
+        && CLASS_IS_FIGHTER(borg.trait[BI_CLASS]))
         value += 100000L;
 
     /*** Reward powerful armor ***/
@@ -627,12 +624,10 @@ static int32_t borg_power_equipment(void)
         value -= 800000L;
     if (borg.trait[BI_CRSHPIMP])
         value -= 35000;
-    if (borg.trait[BI_CLASS] != CLASS_WARRIOR && borg.trait[BI_CRSMPIMP])
+    if (!CLASS_IS_FIGHTER(borg.trait[BI_CLASS]) && borg.trait[BI_CRSMPIMP])
         value -= 15000;
     if ((borg.trait[BI_CLASS] == CLASS_MAGE
-            || borg.trait[BI_CLASS] == CLASS_PRIEST
-            || borg.trait[BI_CLASS] == CLASS_DRUID
-            || borg.trait[BI_CLASS] == CLASS_NECROMANCER)
+            || borg.trait[BI_CLASS] == CLASS_PRIEST)
         && borg.trait[BI_CRSMPIMP])
         value -= 15000;
     if (borg.trait[BI_CRSFEAR])
@@ -795,8 +790,7 @@ static int32_t borg_power_equipment(void)
             activation_bonus += (500 + (150));
         else if (act_rem_fear_pois == act) {
             if (borg.trait[BI_CLASS] == CLASS_MAGE
-                || borg.trait[BI_CLASS] == CLASS_PRIEST
-                || borg.trait[BI_CLASS] == CLASS_DRUID)
+                || borg.trait[BI_CLASS] == CLASS_PRIEST)
                 activation_bonus += 500;
             else
                 activation_bonus += (500 + (200));
@@ -827,10 +821,7 @@ static int32_t borg_power_equipment(void)
                 activation_bonus += 25000;
         } else if (act_sleepii == act) {
             activation_bonus += 500;
-            /* extra bonus if you can't cast a sleep type spell */
-            if ((borg.trait[BI_CLASS] != CLASS_DRUID)
-                && (borg.trait[BI_CLASS] != CLASS_NECROMANCER))
-                activation_bonus += 200;
+            activation_bonus += 200;
         } else if (act_recharge == act) {
             activation_bonus += 500;
             /* extra bonus if you can't cast a charge type spell */
@@ -1209,7 +1200,7 @@ static int32_t borg_power_inventory(void)
     }
 
     /* Reward Resistance Potions for Warriors */
-    if (borg.trait[BI_CLASS] == CLASS_WARRIOR && borg.trait[BI_MAXDEPTH] > 20) {
+    if (CLASS_IS_FIGHTER(borg.trait[BI_CLASS]) && borg.trait[BI_MAXDEPTH] > 20) {
         k = 0;
         /* Not if munchkin starting */
         if (borg_cfg[BORG_MUNCHKIN_START]
@@ -1361,10 +1352,9 @@ static int32_t borg_power_inventory(void)
     }
 
     /*** Healing ***/
-    /* !TODO !FIX make sure these numbers make sense for the new classes */
-    if (borg.trait[BI_CLASS] == CLASS_WARRIOR
-        || borg.trait[BI_CLASS] == CLASS_ROGUE
-        || borg.trait[BI_CLASS] == CLASS_BLACKGUARD) {
+    /* Class-specific healing stock targets remain strategic heuristics. */
+    if (CLASS_IS_FIGHTER(borg.trait[BI_CLASS])
+        || borg.trait[BI_CLASS] == CLASS_ROGUE) {
         k = 0;
         for (; k < 15 && k < borg.trait[BI_AHEAL]; k++)
             value += 8000L;
@@ -1386,7 +1376,6 @@ static int32_t borg_power_inventory(void)
             value += 20000L;
     } else if (borg.trait[BI_CLASS] == CLASS_RANGER
                || borg.trait[BI_CLASS] == CLASS_PALADIN
-               || borg.trait[BI_CLASS] == CLASS_NECROMANCER
                || borg.trait[BI_CLASS] == CLASS_MAGE) {
         k = 0;
         for (; k < 10 && k < borg.trait[BI_AHEAL]; k++)
@@ -1403,7 +1392,8 @@ static int32_t borg_power_inventory(void)
             }
         }
 
-        if (borg.trait[BI_CLASS] == CLASS_PALADIN) {
+        if (borg.trait[BI_CLASS] == CLASS_PALADIN
+            && !borg_spell_legal(HEALING)) {
             /* Reward heal potions */
             k = 0;
             for (; k < 3 && k < borg.has[kv_potion_healing]; k++)
@@ -1415,8 +1405,7 @@ static int32_t borg_power_inventory(void)
         for (; k < 4 && k < borg.has[kv_rod_healing]; k++)
             value += 20000L;
 
-    } else if (borg.trait[BI_CLASS] == CLASS_PRIEST
-               || borg.trait[BI_CLASS] == CLASS_DRUID) {
+    } else if (borg.trait[BI_CLASS] == CLASS_PRIEST) {
         /* Level 1 priests are given a Potion of Healing.  It is better
          * for them to sell that potion and buy equipment or several
          * Cure Crits with it.
@@ -1460,7 +1449,7 @@ static int32_t borg_power_inventory(void)
         for (; k < 99 && k < borg.trait[BI_ALIFE]; k++)
             value += 10000L;
         k = 0;
-        if (borg.trait[BI_CLASS] != CLASS_WARRIOR) {
+        if (!CLASS_IS_FIGHTER(borg.trait[BI_CLASS])) {
             for (; k < 99 && k < borg.has[kv_potion_restore_mana]; k++)
                 value += 5000L;
         }
@@ -1578,11 +1567,9 @@ static int32_t borg_power_inventory(void)
         value += 4000L;
 
     /* Reward call lite */
-    if (borg.trait[BI_CLASS] != CLASS_NECROMANCER) {
-        k = 0;
-        for (; k < 1 && k < borg.trait[BI_ALITE]; k++)
-            value += 1000L;
-    }
+    k = 0;
+    for (; k < 1 && k < borg.trait[BI_ALITE]; k++)
+        value += 1000L;
 
     /* Genocide scrolls. Just scrolls, mainly used for Morgoth */
     if (borg.trait[BI_MAXDEPTH] >= 100) {
@@ -1611,7 +1598,7 @@ static int32_t borg_power_inventory(void)
 
     /* Reward missiles */
     if (borg.trait[BI_CLASS] == CLASS_RANGER
-        || borg.trait[BI_CLASS] == CLASS_WARRIOR) {
+        || CLASS_IS_FIGHTER(borg.trait[BI_CLASS])) {
         k = 0;
         for (; k < 40 && k < borg.trait[BI_AMISSILES]; k++)
             value += 100L;
@@ -1663,7 +1650,7 @@ static int32_t borg_power_inventory(void)
     if (borg.trait[BI_ATPORTOTHER])
         value += 5000L;
     /* Much greater reward for Warrior */
-    if (borg.trait[BI_CLASS] == CLASS_WARRIOR && borg.trait[BI_ATPORTOTHER])
+    if (CLASS_IS_FIGHTER(borg.trait[BI_CLASS]) && borg.trait[BI_ATPORTOTHER])
         value += 50000L;
     /* reward per charge */
     k = 0;
@@ -1678,7 +1665,7 @@ static int32_t borg_power_inventory(void)
     if (borg.has[kv_wand_annihilation] && borg.trait[BI_CDEPTH] < 30)
         value += 5000L;
     /* Much greater reward for Warrior or lower level  */
-    if ((borg.trait[BI_CLASS] == CLASS_WARRIOR || borg.trait[BI_CLEVEL] <= 20)
+    if ((CLASS_IS_FIGHTER(borg.trait[BI_CLASS]) || borg.trait[BI_CLEVEL] <= 20)
         && (borg.has[kv_wand_magic_missile] || borg.has[kv_wand_annihilation]
             || borg.has[kv_wand_stinking_cloud]))
         value += 10000L;
@@ -1800,6 +1787,10 @@ static int32_t borg_power_inventory(void)
                 if (!as)
                     break;
 
+                /* Unrated spells have no Borg action. */
+                if (as->rating <= 0)
+                    continue;
+
                 /* Track minimum level */
                 if (as->level > borg.trait[BI_MAXCLEVEL])
                     continue;
@@ -1815,13 +1806,19 @@ static int32_t borg_power_inventory(void)
 
         /* The "easy" books */
         else {
-            int what, when = 99;
+            int  what, when = 99;
+            bool has_rated_spell = false;
 
             /* Scan the spells */
             for (what = 0; what < 9; what++) {
                 borg_magic *as = borg_get_spell_entry(book, what);
                 if (!as)
                     break;
+
+                if (as->rating <= 0)
+                    continue;
+
+                has_rated_spell = true;
 
                 /* Track minimum level */
                 if (as->level < when)
@@ -1830,6 +1827,9 @@ static int32_t borg_power_inventory(void)
                 /* Track Mana req. */
                 /* if (as->power < mana) mana = as->power; */
             }
+
+            if (!has_rated_spell)
+                continue;
 
             /* Ignore "difficult" normal books */
             if ((when > 5) && (when >= borg.trait[BI_MAXCLEVEL] + 2))

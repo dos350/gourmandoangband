@@ -51,7 +51,7 @@ Features that do not block line of sight
 ``'``   A broken door              ``6``    Entrance to Magic Shop
 ``<``   A staircase up             ``7``    Entrance to the Black Market
 ``>``   A staircase down           ``8``    Entrance to your Home
-``#``   A pool of lava
+``#``   A pool of lava             ``9``    Entrance to the Mystery Diner
 ===== =========================    =====  ================================== 
 
 Features that block line of sight
@@ -246,6 +246,20 @@ The Black Market (``7``)
   However it occasionally has **very** good items in it. With the exception
   of artifacts, every item found in the dungeon may appear in the black
   market.
+
+.. index::
+   single: mystery diner
+   seealso: store; mystery diner
+
+The Mystery Diner (``9``)
+  tucked away along one of the town's streets, this is the hottest menu in
+  town! The 350-gold Mystery Meal serves 1-3 items of one randomly chosen
+  food or mushroom. The 500-gold Meal Deal serves the same food portion and
+  1-3 random potions. The gourmando special ~ Super Size costs 1000 gold and
+  serves 1-6 items of one randomly chosen food or mushroom, plus 1-6 random
+  potions. The diner reveals the food only after u pay and doesn't buy
+  anything. The cook and regulars sometimes trade rumors from the road while
+  serving a meal.
 
 .. index::
    single: home

@@ -21,6 +21,8 @@
 
 #ifdef ALLOW_BORG
 
+#include "../player-timed.h"
+
 #include "borg.h"
 #include "borg-flow-kill.h"
 #include "borg-flow.h"
@@ -252,8 +254,25 @@ bool borg_flow_stair_more(int why, bool sneak, bool brave)
  */
 bool borg_prep_leave_level_spells(void)
 {
+    int live_haste
+        = borg_choose_timed_inc_spell_entry(TMD_FAST, 15);
+    int live_resistance
+        = borg_choose_resistance_spell_entry(15);
+    int live_berserk
+        = borg_choose_timed_inc_spell_entry(TMD_SHERO, 15);
+    int live_hero
+        = borg_choose_timed_inc_spell_entry(TMD_HERO, 15);
+    int live_pfe
+        = borg_choose_timed_inc_spell_entry(TMD_PROTEVIL, 15);
+    int live_bless
+        = borg_choose_timed_inc_spell_entry(TMD_BLESSED, 15);
+
     /* if we are running away, just run. */
     if (borg.goal.fleeing)
+        return false;
+
+    /* Spellbook commands are unavailable in darkness. */
+    if (no_light(player))
         return false;
 
     /* if we are low on mana, don't prep. */
@@ -261,7 +280,10 @@ bool borg_prep_leave_level_spells(void)
         return false;
 
     /* Cast haste */
-    if (!borg.temp.fast && borg_spell_fail(HASTE_SELF, 15)) {
+    if (!borg.temp.fast
+        && ((live_haste >= 0
+                && borg_spell_by_index(live_haste))
+            || borg_spell_fail(HASTE_SELF, 15))) {
         borg_note("# Casting speed spell before leaving level.");
         borg.no_rest_prep = 5000;
         return true;
@@ -271,7 +293,9 @@ bool borg_prep_leave_level_spells(void)
     if (borg.temp.res_fire + borg.temp.res_acid + borg.temp.res_elec
                 + borg.temp.res_cold
             < 3
-        && borg_spell_fail(RESISTANCE, 15)) {
+        && ((live_resistance >= 0
+                && borg_spell_by_index(live_resistance))
+            || borg_spell_fail(RESISTANCE, 15))) {
         borg_note("# Casting Resistance spell before leaving level.");
         borg.no_rest_prep = 21000;
         return true;
@@ -285,15 +309,20 @@ bool borg_prep_leave_level_spells(void)
     }
 
     /* Cast Berserk Strength */
-    if (!borg.temp.berserk && borg_spell_fail(BERSERK_STRENGTH, 15)) {
+    if (!borg.temp.berserk
+        && ((live_berserk >= 0
+                && borg_spell_by_index(live_berserk))
+            || borg_spell_fail(BERSERK_STRENGTH, 15))) {
         borg_note("# Casting Berserk Strength spell before leaving level.");
         borg.no_rest_prep = 10000;
         return true;
     }
 
     /* Cast heroism if above level it gives temp attribute */
-    if (!borg.temp.hero && borg_spell_fail(HEROISM, 15)
-        && borg.trait[BI_CLEVEL] > borg_heroism_level()) {
+    if (borg.trait[BI_CLEVEL] > borg_heroism_level()
+        && !borg.temp.hero
+        && ((live_hero >= 0 && borg_spell_by_index(live_hero))
+            || borg_spell_fail(HEROISM, 15))) {
         borg_note("# Casting Heroism spell before leaving level.");
         borg.no_rest_prep = 3000;
         return true;
@@ -324,16 +353,18 @@ bool borg_prep_leave_level_spells(void)
 
     /* Cast PFE just before returning to dungeon */
     if (!borg.temp.prot_from_evil
-        && borg_spell_fail(PROTECTION_FROM_EVIL, 15)) {
+        && ((live_pfe >= 0 && borg_spell_by_index(live_pfe))
+            || borg_spell_fail(PROTECTION_FROM_EVIL, 15))) {
         borg_note("# Casting PFE before leaving level.");
         borg.no_rest_prep = borg.trait[BI_CLEVEL] * 1000;
         return true;
     }
 
     /* Cast bless prep things */
-    if ((!borg.temp.bless
-            && (borg_spell_fail(BLESS, 15)
-                || borg_spell_fail(DEMON_BANE, 15)))) {
+    if (!borg.temp.bless
+        && ((live_bless >= 0 && borg_spell_by_index(live_bless))
+            || borg_spell_fail(BLESS, 15)
+            || borg_spell_fail(DEMON_BANE, 15))) {
         borg_note("# Casting blessing before leaving level.");
         borg.no_rest_prep = 11000;
         return true;

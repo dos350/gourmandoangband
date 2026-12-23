@@ -31,6 +31,9 @@
  * Enchant things
  */
 extern bool borg_enchanting(void);
+extern void borg_pick_armor(int i);
+extern void borg_pick_weapon(int i);
+extern int borg_enchant_bonus_limit(bool can_enchant, bool ammunition);
 
 #endif
 #endif

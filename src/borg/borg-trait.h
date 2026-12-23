@@ -333,7 +333,7 @@ enum {
     BI_GOOD_W_CHG,
     BI_MULTIPLE_BONUSES,
     BI_DINV, /* See Inv Spell Legal */
-    BI_WEIGHT, /* weight of all inventory and equipment */
+    BI_WEIGHT, /* weight of inventory and equipment, plus class encumbrance */
     BI_CARRY, /* carry capacity */
     BI_EMPTY, /* number of empty slots */
     BI_SAURON_DEAD,
@@ -353,6 +353,7 @@ extern bool borg_sleep_spell_ii;
 extern bool borg_crush_spell;
 extern bool borg_slow_spell; /* borg is about to cast the spell */
 extern bool borg_confuse_spell;
+extern bool borg_hold_spell;
 extern bool borg_fear_mon_spell;
 
 extern int16_t borg_game_ratio; /* the ratio of borg time to game time */
@@ -361,17 +362,19 @@ extern int16_t borg_game_ratio; /* the ratio of borg time to game time */
 extern const char *prefix_pref[];
 
 /* Mega-Hack - indices of the player classes */
-#define CLASS_WARRIOR     0
-#define CLASS_MAGE        1
-#define CLASS_DRUID       2
-#define CLASS_PRIEST      3
-#define CLASS_NECROMANCER 4
-#define CLASS_PALADIN     5
-#define CLASS_ROGUE       6
-#define CLASS_RANGER      7
-#define CLASS_BLACKGUARD  8
+/* These must match the order of the classes in class.txt */
+#define CLASS_MAGE        0
+#define CLASS_PRIEST      1
+#define CLASS_ROGUE       2
+#define CLASS_RANGER      3
+#define CLASS_PALADIN     4
+#define CLASS_WARRIOR     5
+#define CLASS_GOURMAND    6
 
-#define MAX_CLASSES 9 /* Max # of classes 0 = warrior, 5 = Paladin */
+#define MAX_CLASSES 7 /* Max # of classes in class.txt */
+
+/* Classes that fight without spells and are judged by Warrior rules */
+#define CLASS_IS_FIGHTER(c) ((c) == CLASS_WARRIOR || (c) == CLASS_GOURMAND)
 
 /*
  * helper to determine if swaps are being used.

@@ -1,8 +1,3 @@
-Welcome to the changelog for Angband 4. This file tracks the changes made since
-3.5.1.
-
-Angband 4.2.6
-=============
 
 This version includes changes to device activation, many corrections and
 improvements to the borg automatic player, and several bug fixes.  Changes
@@ -87,7 +82,6 @@ Prebuilt binaries for NDS and 3ds are no longer available.  Patches to restore
 building Angband for those systems are welcome.
 
 Angband 4.2.5
-=============
 
 This version sees the return of the borg automatic player, removed in the major
 restructure leading up to version 4.0.0, resurrected by Adam Goodman.  In now
@@ -103,7 +97,6 @@ by backwardsEric.  Headline changes are:
  - too many areas of code improvement to mention individually
 
 Angband 4.2.4
-=============
 
 This version contains a LOT of bug-fixing and code improvements, again
 mostly by backwardsEric.  The main changes were:
@@ -122,7 +115,6 @@ mostly by backwardsEric.  The main changes were:
  - lots of tidying and neatening
 
 Angband 4.2.3
-=============
 
 This version contains considerable bug-fixing - mostly by backwardsEric.  There
 is also a new offical site, basically the same as the old rephial.org but hosted
@@ -141,7 +133,6 @@ on Github at https://angband.github.io/angband.  The main changes were:
  - upgrade of the NDS port to the 3DS with many improvements
 
 Angband 4.2.2
-=============
 
 This version is almost entirely bug-fixing and quality-of-life improvements,
 plus a few balance tweaks.  The game was also set up to automatically build and
@@ -160,7 +151,6 @@ run tests on Github.
  - tweaks to powerful modifiers in randart generation
 
 Angband 4.2.1
-=============
 
 This version is maybe best described as consolidating the big changes made in
 version 4.2.0. Again, there are too many individual changes to list, so this
@@ -180,7 +170,6 @@ is a summary.
  - many small bugs fixed and quality-of-life improvements made
 
 Angband 4.2.0
-=============
 
 This version is mainly a major overhaul of classes and the monster list.  As
 for the last two 4.x.0 releases, there are too many individual changes to list,
@@ -276,7 +265,6 @@ invisible to the player.  The main ones are:
 
 
 Angband 4.1.3
-=============
 
 More minor changes and bugfixes, the last of the 4.1.x series.
 
@@ -299,18 +287,15 @@ Bugfixes
  - Small adjustments to object structures
 
 Angband 4.1.2
-=============
 
 This version fixes bugs in 4.1.1 and makes some other small improvements
 
 Angband 4.1.1
-=============
 
 This version fixes bugs in 4.1.0, and also introduces for the first time in
 Angband the option to play with persistent levels
 
 Angband 4.1.0
-=============
 
 This version has the first major gameplay changes since 3.5.0.  Some of these
 changes have significant impact on the game, and affect longstanding parts of
@@ -394,7 +379,6 @@ Other
  - Many underlying code improvements
 
 Angband 4.0.5
-=============
 
 More bugfixes, the last of the 4.0.x series.
 
@@ -428,7 +412,6 @@ Bugfixes
  - Stop monster/player/object tiles from disappearing when targeting
 
 Angband 4.0.4
-=============
 
 More bugfixes, *maybe* the last of the 4.0.x series.
 
@@ -457,7 +440,6 @@ Bugfixes
  - Make info for spells like Banish Evil say "power" rather than "dam"
 
 Angband 4.0.3
-=============
 
 More bugfixes, (very) hopefully the last of the 4.0.x series.
 
@@ -484,7 +466,6 @@ Bugfixes
  - Improve quitting in OS X
 
 Angband 4.0.2
-=============
 
 Another bugfix version.
 
@@ -517,7 +498,6 @@ Bugfixes
  - Several other minor code improvements
 
 Angband 4.0.1
-=============
 
 This is chiefly a bugfix version.
 
@@ -538,7 +518,6 @@ Bugfixes
 
 
 Angband 4.0.0
-=============
 
 Please note that no 3.x characters, living or dead, will move gracefully into this version.  Finish off your character in your current version before moving over.
 
@@ -626,3 +605,32 @@ General code stuff
  - re-organisation of lib directory
  - document!
 
+gourmandoAngband 0.0.1
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+gourmandoAngband is based off Angband 4.2.6
+
+this is a new variant and i will bump it to 0.0.2 at some point,
+for now this version is a rolling work in progress
+
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+changes for the initial release of gourmandoAngband:
+
+added Gourmand class [dev note - its a food powered warrior type class]
+old_class.txt is now default [dev note - the new classes were unneeded and yeah kind of whatever]
+scooped monster names and lore to pre-3.4 style; [dev note - the traditional names/lore were superior]
+some tweaks to default interface options [dev note - these options should have been default 15 years ago]
+randarts is default [dev note - its more fun this way]
+added some gourmand themed uniques and food
+added the Angel with the Scabbed Wings unique
+added a kitchen knife, chef hat, and apron
+Gourmands make thrown flasks of oil explode in a radius-3 fire blast
+changes to message log text colors
+added character display to inventory and equip page (visual reference)
+wrestled the borg into running with the classic (+ gourmand) classes
+added the mystery diner shop [dev note - to help satisfy the gourmand's appetite]
+did a pass on the tiles to account for the new (old) monster names [dev note - i dont play with tiles so i wont be testing this]
+lowered gold multiplier with no selling to *3, capped max gold drop to 12k
+increased basic item prices (phase door, etc)
+greatly increased how much gold mobs can steal

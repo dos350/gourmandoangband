@@ -38,7 +38,8 @@ typedef enum {
 	OLIST_SEMPTY = 0x40,	/**< Show empty entries */
 	OLIST_DEATH  = 0x80,	/**< Format the list for display after the
 					character's death */
-	OLIST_RECHARGE = 0x100	/**< Show failure rate for device recharging */
+	OLIST_RECHARGE = 0x100,	/**< Show failure rate for device recharging */
+	OLIST_GLYPH = 0x200	/**< Show item glyphs in inventory/equipment */
 } olist_detail_t;
 
 

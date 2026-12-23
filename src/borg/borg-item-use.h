@@ -155,6 +155,7 @@ extern bool borg_use_things(void);
 /*
  * Recharge things
  */
+extern int borg_recharge_target(void);
 extern bool borg_recharging(void);
 
 #endif

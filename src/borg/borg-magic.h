@@ -55,6 +55,7 @@ enum borg_spells {
     PHASE_DOOR,
     ELECTRIC_ARC,
     DETECT_MONSTERS,
+    DETECT_INVISIBLE_MONSTERS,
     FIRE_BALL,
     RECHARGING,
     IDENTIFY_RUNE,
@@ -66,6 +67,9 @@ enum borg_spells {
     TELEPORT_SELF,
     TELEPORT_OTHER,
     RESISTANCE,
+    RESIST_COLD_SPELL,
+    RESIST_FIRE_SPELL,
+    SHIELD_SPELL,
     TAP_MAGICAL_ENERGY,
     MANA_CHANNEL,
     DOOR_CREATION,
@@ -84,6 +88,9 @@ enum borg_spells {
     REMOVE_HUNGER,
     STINKING_CLOUD,
     CONFUSE_MONSTER,
+    BEDLAM,
+    POLYMORPH_OTHER,
+    HOLD_MONSTER,
     SLOW_MONSTER,
     CURE_POISON,
     RESIST_POISON,
@@ -109,6 +116,9 @@ enum borg_spells {
     CALL_LIGHT,
     DETECT_EVIL,
     MINOR_HEALING,
+    CURE_SERIOUS_WOUNDS,
+    CURE_CRITICAL_WOUNDS,
+    CURE_MORTAL_WOUNDS,
     BLESS,
     SENSE_INVISIBLE,
     HEROISM,
@@ -135,7 +145,6 @@ enum borg_spells {
     SPEAR_OF_OROME,
     LIGHT_OF_VARDA,
     NETHER_BOLT,
-    CREATE_DARKNESS,
     BAT_FORM,
     READ_MINDS,
     TAP_UNLIFE,
@@ -162,11 +171,14 @@ enum borg_spells {
     SINGLE_COMBAT,
     OBJECT_DETECTION,
     DETECT_STAIRS,
+    STAIR_CREATION,
     HIT_AND_RUN,
     COVER_TRACKS,
     CREATE_ARROWS,
     DECOY,
     BRAND_AMMUNITION,
+    BRAND_WEAPON,
+    TRAP_SAFETY,
     SEEK_BATTLE,
     BERSERK_STRENGTH,
     WHIRLWIND_ATTACK,
@@ -181,7 +193,18 @@ enum borg_spells {
     BLOODLUST,
     UNHOLY_REPRIEVE,
     FORCEFUL_BLOW,
-    QUAKE
+    QUAKE,
+    LIGHTNING_BOLT,
+    FIRE_BOLT,
+    ACID_BOLT,
+    FROST_BALL,
+    ACID_BALL,
+    CLOUD_KILL,
+    SANCTUARY,
+    TURN_UNDEAD,
+    REMOVE_FEAR,
+    RESIST_HEAT_AND_COLD,
+    NO_SPELL /* spell the borg has no code for */
 };
 
 /*
@@ -199,6 +222,17 @@ struct borg_spell_rating {
  */
 typedef struct borg_magic borg_magic;
 
+enum borg_spell_target {
+    BORG_SPELL_TARGET_NONE,
+    BORG_SPELL_TARGET_AIM,
+    BORG_SPELL_TARGET_IDENTIFY,
+    BORG_SPELL_TARGET_RECHARGE,
+    BORG_SPELL_TARGET_BRAND_AMMO,
+    BORG_SPELL_TARGET_ENCHANT_ARMOUR,
+    BORG_SPELL_TARGET_ENCHANT_WEAPON,
+    BORG_SPELL_TARGET_MONSTER_TYPE
+};
+
 /*
  * A spell/prayer in a book
  */
@@ -213,7 +247,9 @@ struct borg_magic {
     int         book_offset; /* offset of this spell in the book it is in */
     int         book; /* book index */
     int32_t     times; /* Times this spell was cast */
+    uint8_t     probe_fail_rate; /* Last failure rate when tested; 100 means never */
     enum borg_spells spell_enum;
+    enum borg_spell_target target;
 };
 
 /*
@@ -232,11 +268,6 @@ extern borg_magic *borg_magics; /* Spell info */
 extern bool borg_can_cast(void);
 
 /*
- * Does this player mostly cast spells
- */
-extern bool borg_primarily_caster(void);
-
-/*
  * get the level at which Heroism grants Heroism
  */
 extern int borg_heroism_level(void);
@@ -252,6 +283,60 @@ extern int borg_spell_stat(void);
 extern bool borg_spell_legal(const enum borg_spells spell);
 
 /*
+ * Estimate average damage from the selected live attack spell.
+ */
+extern int borg_get_spell_attack_damage(const enum borg_spells spell);
+
+/*
+ * Estimate the live radius of the selected ball spell.
+ */
+extern int borg_get_spell_attack_radius(const enum borg_spells spell);
+
+/*
+ * Choose the smallest live healing spell that covers the missing HP.
+ */
+extern enum borg_spells borg_choose_healing_spell(
+    int missing_hp, int allow_fail);
+
+/*
+ * Choose the exact live spell entry that best covers the missing HP.
+ */
+extern int borg_choose_healing_spell_entry(
+    int missing_hp, int allow_fail);
+
+/*
+ * Choose an exact live teleport spell entry.
+ */
+extern int borg_choose_teleport_spell_entry(
+    int allow_fail, bool phase_only);
+
+/*
+ * Cast an eligible exact live spell entry that cures a timed condition.
+ */
+extern bool borg_cast_cure_spell(int timed_effect, int allow_fail);
+
+/*
+ * Cast an eligible exact live spell entry that restores a stat or experience.
+ */
+extern bool borg_cast_restore_stat_spell(
+    int stat, int allow_fail);
+extern bool borg_cast_restore_exp_spell(int allow_fail);
+
+/*
+ * Check whether the live spellbook contains a known restoration effect.
+ */
+extern bool borg_spell_restores_stat_legal(int stat);
+extern bool borg_spell_restores_exp_legal(void);
+
+/*
+ * Choose or cast an exact live spell entry with a timed-increase effect.
+ */
+extern int borg_choose_timed_inc_spell_entry(
+    int timed_effect, int allow_fail);
+extern bool borg_cast_timed_inc_spell(int timed_effect, int allow_fail);
+extern int borg_choose_resistance_spell_entry(int allow_fail);
+
+/*
  * Determine if borg can cast a given spell (right now)
  */
 extern bool borg_spell_okay(const enum borg_spells spell);
@@ -260,6 +345,11 @@ extern bool borg_spell_okay(const enum borg_spells spell);
  * Find the power (cost in sp) value for a given spell
  */
 extern int borg_get_spell_power(const enum borg_spells spell);
+
+/*
+ * Get the mana reserve used by spell availability and attack scoring
+ */
+extern int borg_get_mana_reserve(void);
 
 /*
  * find the index in the books array given the books sval
@@ -282,6 +372,11 @@ extern borg_magic *borg_get_spell_entry(int book, int what);
 extern bool borg_spell(const enum borg_spells spell);
 
 /*
+ * Attempt to cast a specific spell entry
+ */
+extern bool borg_spell_by_index(int spell_num);
+
+/*
  * Attempt to cast a spell if not above fail rate
  */
 extern bool borg_spell_fail(const enum borg_spells spell, int allow_fail);
@@ -300,6 +395,11 @@ extern bool borg_spell_legal_fail(const enum borg_spells spell, int allow_fail);
  * Find the fail rate for a spell
  */
 extern int borg_spell_fail_rate(const enum borg_spells spell);
+
+/*
+ * Get core failure rate from current player state and mana shortfall.
+ */
+extern int borg_spell_fail_rate_current(const enum borg_spells spell);
 
 /*
  * Initialize the book information

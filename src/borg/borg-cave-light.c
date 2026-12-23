@@ -60,7 +60,7 @@ uint8_t borg_glow_y[AUTO_LIGHT_MAX];
 
 static bool borg_uses_unlight(void)
 {
-    return borg.trait[BI_CLASS] == CLASS_NECROMANCER
+    return player_has(player, PF_UNLIGHT)
         && borg.trait[BI_LIGHT] <= 1;
 }
 
@@ -77,7 +77,7 @@ void borg_update_light(void)
     int i, x, y, min_x, max_x, min_y, max_y;
 
     /* The engine lights one grid less than the light's strength
-     * (calc_lighting: radius = light - 1); a Necromancer in unlight
+     * (calc_lighting: radius = light - 1); a player with unlight
      * sees by the unlight. */
     int sight = MAX(borg.trait[BI_LIGHT] - 1, 0);
     if (borg_uses_unlight())

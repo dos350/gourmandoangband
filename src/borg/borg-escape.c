@@ -237,7 +237,7 @@ bool borg_surrounded(void)
     }
 
     /* Safe grids are decreased */
-    safe_grids = safe_grids - non_safe_grids;
+    safe_grids = MAX(0, safe_grids - non_safe_grids);
 
     /* Am I in hallway? If so don't worry about it */
     if (safe_grids == 1 && adjacent_monsters == 1)
@@ -649,6 +649,7 @@ bool borg_escape(int b_q)
     int risky_boost = 0;
     int j;
     int glyphs = 0;
+    int live_escape;
 
     borg_grid *ag;
 
@@ -739,11 +740,14 @@ bool borg_escape(int b_q)
             && !borg.near.unique)) {
 
         int tmp_allow_fail = 15;
+        live_escape = borg_choose_teleport_spell_entry(
+            tmp_allow_fail - 10, false);
 
         if (borg_escape_stair())
             ran = true;
         if (!ran && borg_allow_teleport()) {
-            if (borg_dimension_door(tmp_allow_fail - 10)
+            if ((live_escape >= 0 && borg_spell_by_index(live_escape))
+                || borg_dimension_door(tmp_allow_fail - 10)
                 || borg_spell_fail(TELEPORT_SELF, tmp_allow_fail - 10)
                 || borg_spell_fail(PORTAL, tmp_allow_fail - 10)
                 || borg_shadow_shift(tmp_allow_fail - 10)
@@ -863,9 +867,13 @@ bool borg_escape(int b_q)
             && !borg.near.unique)) {
 
         /* Try teleportation */
+        live_escape = borg_choose_teleport_spell_entry(
+            allow_fail - 10, false);
         if (borg_escape_stair()
             || (borg_allow_teleport()
-                && (borg_dimension_door(allow_fail - 10)
+                && ((live_escape >= 0
+                        && borg_spell_by_index(live_escape))
+                    || borg_dimension_door(allow_fail - 10)
                     || borg_spell_fail(TELEPORT_SELF, allow_fail - 10)
                     || borg_spell_fail(PORTAL, allow_fail - 10)
                     || borg_shadow_shift(allow_fail - 10)
@@ -911,7 +919,7 @@ bool borg_escape(int b_q)
         || ((b_q > borg.avoidance * (10 + risky_boost) / 10)
             && borg.trait[BI_ISAFRAID]
             && (borg.trait[BI_AMISSILES] <= 0
-                && borg.trait[BI_CLASS] == CLASS_WARRIOR))) {
+                && CLASS_IS_FIGHTER(borg.trait[BI_CLASS])))) {
 
         /* take the stairs if we are on some */
         if (borg_escape_stair())
@@ -1094,8 +1102,7 @@ bool borg_escape(int b_q)
             borg.goal.leaving = true;
         }
         /* Emergency Phase door if a weak mage */
-        if (((borg.trait[BI_CLASS] == CLASS_MAGE
-                 || borg.trait[BI_CLASS] == CLASS_NECROMANCER)
+        if ((borg.trait[BI_CLASS] == CLASS_MAGE
                 && borg.trait[BI_CLEVEL] <= 35)
             && borg_safe_to_phase(65, 2)
             && borg_timer(borg.time.antisummon) > 50
@@ -1185,8 +1192,7 @@ bool borg_escape(int b_q)
             borg.goal.leaving = true;
         }
         /* Emergency Phase door if a weak mage */
-        if (((borg.trait[BI_CLASS] == CLASS_MAGE
-                 || borg.trait[BI_CLASS] == CLASS_NECROMANCER)
+        if ((borg.trait[BI_CLASS] == CLASS_MAGE
                 && borg.trait[BI_CLEVEL] <= 8)
             && borg_safe_to_phase(65, 2)
             && (borg_spell_fail(PHASE_DOOR, allow_fail)
@@ -1207,8 +1213,7 @@ bool borg_escape(int b_q)
 
     /* 6- not too scary but I'm out of mana  */
     if ((borg.trait[BI_CLASS] == CLASS_MAGE
-            || borg.trait[BI_CLASS] == CLASS_PRIEST
-            || borg.trait[BI_CLASS] == CLASS_NECROMANCER)
+            || borg.trait[BI_CLASS] == CLASS_PRIEST)
         && (b_q > borg.avoidance * (6 + risky_boost) / 10
             || (b_q > borg.avoidance * (8 + risky_boost) / 10
                 && borg.near.unique >= 1 && borg.near.unique <= 8))

@@ -5,9 +5,15 @@ on:
     branches: [ master ]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   stock:
     name: GCU
+    if: |
+      github.event_name == 'pull_request' ||
+      (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci]'))
     runs-on: windows-latest
     defaults:
       # Reduce verbosity and always run with msys2 as the default shell.
@@ -38,6 +44,9 @@ jobs:
 
   sdl:
     name: SDL2
+    if: |
+      github.event_name == 'pull_request' ||
+      (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci]'))
     runs-on: windows-latest
     defaults:
       # Reduce verbosity and always run with msys2 as the default shell.
@@ -70,6 +79,9 @@ jobs:
           ninja -j$(nproc)
 
   configure-win:
+    if: |
+      github.event_name == 'pull_request' ||
+      (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci]'))
     runs-on: windows-latest
     defaults:
       # Reduce verbosity and always run with msys2 as the default shell.
@@ -100,6 +112,9 @@ jobs:
           make -j$(nproc) tests
 
   cmake-win32:
+    if: |
+      github.event_name == 'pull_request' ||
+      (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci]'))
     runs-on: windows-latest
     defaults:
       run:
@@ -132,6 +147,9 @@ jobs:
           ninja -j$(nproc) alltests
 
   cmake-win64:
+    if: |
+      github.event_name == 'pull_request' ||
+      (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci]'))
     runs-on: windows-latest
     defaults:
       run:
@@ -175,6 +193,9 @@ jobs:
           ninja -j$(nproc)
 
   asan-ubsan-clang64:
+    if: |
+      github.event_name == 'pull_request' ||
+      (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci]'))
     runs-on: windows-latest
     defaults:
       run:
