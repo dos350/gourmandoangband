@@ -622,6 +622,7 @@ static int borg_choose_cure_spell_entry(int timed_effect, int allow_fail)
 {
     int target = -1;
     int target_power = 999;
+    bool target_complete = false;
 
     for (int spell_num = 0;
          spell_num < player->class->magic.total_spells;
@@ -639,13 +640,18 @@ static int borg_choose_cure_spell_entry(int timed_effect, int allow_fail)
             if ((eff->index == EF_CURE
                     || eff->index == EF_TIMED_DEC)
                 && eff->subtype == timed_effect) {
+                bool complete = eff->index == EF_CURE;
+
                 if (target < 0
-                    || cspell->smana < target_power
-                    || (cspell->smana == target_power
-                        && borg_magics[spell_num].rating
-                            > borg_magics[target].rating)) {
+                    || (complete && !target_complete)
+                    || (complete == target_complete
+                        && (cspell->smana < target_power
+                            || (cspell->smana == target_power
+                                && borg_magics[spell_num].rating
+                                    > borg_magics[target].rating)))) {
                     target = spell_num;
                     target_power = cspell->smana;
+                    target_complete = complete;
                 }
                 break;
             }
