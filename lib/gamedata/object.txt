@@ -3728,6 +3728,20 @@ dice:80
 effect:BREATH:COLD:0:20
 dice:80
 
+name:Energy Drink
+type:potion
+graphics:!:d
+level:1
+weight:4
+cost:75
+alloc:40:1 to 100
+pile:25:2
+power:10
+effect:TIMED_INC:FAST:0:5
+dice:20+2d10
+effect:DAMAGE
+dice:3d5
+
 
 
 ##### Wands #####
