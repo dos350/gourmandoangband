@@ -2362,7 +2362,7 @@ int borg_danger_one_kill(
     if (borg.fake.fast)
         fake_speed += 10;
 
-    if (borg_slow_spell)
+    if (borg_slow_spell && !rf_has(r_ptr->flags, RF_NO_SLOW))
         monster_speed -= 10;
 
     /* Assume monsters are a little fast when you are low level */
@@ -2506,7 +2506,7 @@ int borg_danger_one_kill(
     }
     if (borg_confuse_spell) {
         if (kill->awake && !kill->confused
-            && (!(rf_has(r_ptr->flags, RF_NO_SLEEP)))
+            && (!(rf_has(r_ptr->flags, RF_NO_CONF)))
             && (!(rf_has(r_ptr->flags, RF_UNIQUE)))
             && (kill->level <= (borg.trait[BI_CLEVEL] - 15))) {
             /* Under special circumstances force the damage to 0 */
@@ -2767,7 +2767,7 @@ int borg_danger_one_kill(
     if (kill->stunned) {
         v2 = v2 * 10 / 13;
     }
-    if (borg_confuse_spell) {
+    if (borg_confuse_spell && !rf_has(r_ptr->flags, RF_NO_CONF)) {
         v2 = v2 / 6;
     }
 

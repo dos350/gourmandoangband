@@ -319,6 +319,7 @@ struct borg_struct {
         unsigned int filthy_street_urchin;
         unsigned int battle_scarred_veteran;
         unsigned int mean_looking_mercenary;
+        unsigned int red_hatted_elf;
         unsigned int giant_white_mouse;
         unsigned int white_worm_mass;
         unsigned int green_worm_mass;

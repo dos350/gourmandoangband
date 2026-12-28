@@ -2741,7 +2741,9 @@ void borg_near_monster_type(int dist)
                 || r_ptr->ridx == borg.id.maggot
                 || r_ptr->ridx == borg.id.filthy_street_urchin
                 || r_ptr->ridx == borg.id.battle_scarred_veteran
-                || r_ptr->ridx == borg.id.mean_looking_mercenary))
+                || r_ptr->ridx == borg.id.mean_looking_mercenary
+                /* weak hits, but too tough to kill and worth no experience */
+                || r_ptr->ridx == borg.id.red_hatted_elf))
             borg.mon.scary = true;
 
 		if (borg.trait[BI_CLEVEL] <= 15
@@ -3156,6 +3158,8 @@ static void borg_init_monster_names(void)
             borg.id.battle_scarred_veteran = r_ptr->ridx;
         if (streq(r_ptr->name, "mean-looking mercenary"))
             borg.id.mean_looking_mercenary = r_ptr->ridx;
+        if (streq(r_ptr->name, "red-hatted elf"))
+            borg.id.red_hatted_elf = r_ptr->ridx;
         if (streq(r_ptr->name, "Bullroarer the Hobbit"))
             borg.id.bullroarer = r_ptr->ridx;
         if (streq(r_ptr->name, "giant white mouse"))

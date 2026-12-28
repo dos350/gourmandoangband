@@ -288,9 +288,14 @@ extern bool borg_spell_legal(const enum borg_spells spell);
 extern int borg_get_spell_attack_damage(const enum borg_spells spell);
 
 /*
- * Estimate the live radius of the selected ball spell.
+ * Estimate the live radius of the selected ball or swarm spell.
  */
 extern int borg_get_spell_attack_radius(const enum borg_spells spell);
+
+/*
+ * Estimate the live beam probability of the selected bolt-or-beam spell.
+ */
+extern int borg_get_spell_attack_beam_chance(const enum borg_spells spell);
 
 /*
  * Choose the smallest live healing spell that covers the missing HP.

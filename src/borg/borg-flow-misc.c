@@ -1025,6 +1025,10 @@ bool borg_twitchy(void)
         if (grid->feat >= FEAT_SECRET && grid->feat <= FEAT_PERM)
             continue;
 
+        /* don't twitch into lava */
+        if (grid->feat == FEAT_LAVA && !borg.trait[BI_IFIRE])
+            continue;
+
         /* monsters count as walls if afraid */
         if (grid->kill && borg.trait[BI_ISAFRAID])
             continue;
@@ -1053,6 +1057,10 @@ bool borg_twitchy(void)
                 if (!borg.trait[BI_ISAFRAID] || grid->feat == FEAT_PERM)
                     continue;
             }
+
+            /* don't twitch into lava */
+            if (grid->feat == FEAT_LAVA && !borg.trait[BI_IFIRE])
+                continue;
 
             /* monsters count as walls if afraid */
             if (grid->kill && borg.trait[BI_ISAFRAID])

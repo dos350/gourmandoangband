@@ -1211,7 +1211,7 @@ bool borg_caution(void)
     }
 
     /* Take stairs up */
-    if (borg.stair_less && !OPT(player, birth_force_descend)) {
+    if (borg.stair_less && borg_can_climb()) {
         /* Current grid */
         borg_grid *ag = &borg_grids[borg.c.y][borg.c.x];
 
@@ -1754,8 +1754,9 @@ bool borg_caution(void)
             if (borg.trait[BI_ISCONFUSED])
                 continue;
 
-            /* Skip walls/doors */
-            if (!borg_cave_floor_grid(ag))
+            /* Skip walls/doors and lava */
+            if (!borg_cave_floor_grid(ag)
+                || (ag->feat == FEAT_LAVA && !borg.trait[BI_IFIRE]))
                 continue;
 
             /* Skip monster grids */

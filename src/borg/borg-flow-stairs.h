@@ -40,6 +40,11 @@ extern struct borg_track track_less;
 extern struct borg_track track_more;
 
 /*
+ * Check whether the borg may take an up staircase right now
+ */
+extern bool borg_can_climb(void);
+
+/*
  * Do a Stair-Flow.  Look at how far away this grid is to my closest stair
  */
 extern int borg_flow_cost_stair(int y, int x, int b_stair);

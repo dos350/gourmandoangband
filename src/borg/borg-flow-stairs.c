@@ -43,6 +43,18 @@ struct borg_track track_less;
 struct borg_track track_more;
 
 /*
+ * Check whether the borg may take an up staircase right now
+ */
+bool borg_can_climb(void)
+{
+    if (OPT(player, birth_force_descend))
+        return false;
+
+    /* Climbing costs a Gourmand up to 1d4 HP, which can kill below 4 HP */
+    return !player_has(player, PF_GOURMAND) || borg.trait[BI_CURHP] >= 4;
+}
+
+/*
  * Do a Stair-Flow.  Look at how far away this grid is to my closest stair
  */
 int borg_flow_cost_stair(int y, int x, int b_stair)

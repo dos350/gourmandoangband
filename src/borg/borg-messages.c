@@ -22,6 +22,7 @@
 #ifdef ALLOW_BORG
 
 #include "../mon-msg.h"
+#include "../mon-spell.h"
 #include "../game-world.h"
 #include "../ui-term.h"
 
@@ -1506,6 +1507,46 @@ static void insert_msg(struct borg_read_messages *msgs,
     }
 }
 
+/*
+ * Score how likely an unseen caster used a given spell, preferring damaging
+ * spells so that damage taken is never dismissed.
+ */
+static int borg_invis_spell_score(int spell)
+{
+    bitflag flags[RSF_SIZE];
+    int     i, score = 0;
+
+    for (i = 1; i < z_info->r_max; i++)
+        if (rsf_has(r_info[i].spell_flags, spell))
+            score++;
+
+    rsf_wipe(flags);
+    rsf_on(flags, spell);
+    if (test_spells(flags, RST_DAMAGE))
+        score += z_info->r_max;
+
+    return score;
+}
+
+/*
+ * Several spells share one unseen-caster message ("Something mutters."), so
+ * remember the most likely of them.
+ */
+static void insert_invis_spell_msg(
+    struct borg_read_message *msg, int spell_number)
+{
+    int i;
+
+    for (i = 0; i < spell_invis_msgs.count; i++) {
+        if (borg_read_message_equal(&spell_invis_msgs.messages[i], msg)
+            && borg_invis_spell_score(spell_number)
+                   > borg_invis_spell_score(spell_invis_msgs.index[i]))
+            spell_invis_msgs.index[i] = spell_number;
+    }
+
+    insert_msg(&spell_invis_msgs, msg, spell_number);
+}
+
 static void clean_msgs(struct borg_read_messages *msgs)
 {
     int i;
@@ -1645,7 +1686,7 @@ static void borg_init_spell_messages(void)
             if (spell_level->blind_message) {
                 borg_load_read_message(
                     spell_level->blind_message, &read_message);
-                insert_msg(&spell_invis_msgs, &read_message, spell->index);
+                insert_invis_spell_msg(&read_message, spell->index);
             }
             if (spell_level->message) {
                 borg_load_read_message(spell_level->message, &read_message);

@@ -282,7 +282,7 @@ static bool borg_think_dungeon_lunal(void)
                 return true;
             }
 
-            if (tmp_ag->feat == FEAT_LESS && !OPT(player, birth_force_descend)) {
+            if (tmp_ag->feat == FEAT_LESS && borg_can_climb()) {
                 /* Take the Up Stair */
                 borg_keypress('<');
                 return true;
@@ -383,7 +383,7 @@ static bool borg_think_dungeon_lunal(void)
                 return true;
             }
 
-            if (tmp_ag->feat == FEAT_LESS && !OPT(player, birth_force_descend)) {
+            if (tmp_ag->feat == FEAT_LESS && borg_can_climb()) {
                 /* Take the Up Stair */
                 borg_keypress('<');
                 return true;
@@ -642,7 +642,7 @@ static bool borg_think_dungeon_munchkin(void)
                 return true;
             }
 
-            if (tmp_ag->feat == FEAT_LESS && !OPT(player, birth_force_descend)) {
+            if (tmp_ag->feat == FEAT_LESS && borg_can_climb()) {
                 /* Take the Up Stair */
                 borg_keypress('<');
                 return true;
@@ -703,7 +703,7 @@ static bool borg_think_dungeon_munchkin(void)
                 return true;
             }
 
-            if (tmp_ag->feat == FEAT_LESS && !OPT(player, birth_force_descend)) {
+            if (tmp_ag->feat == FEAT_LESS && borg_can_climb()) {
                 /* Take the Up Stair */
                 borg_keypress('<');
                 return true;
@@ -811,7 +811,7 @@ static bool borg_think_dungeon_munchkin(void)
                 return true;
             }
 
-            if (tmp_ag->feat == FEAT_LESS && !OPT(player, birth_force_descend)) {
+            if (tmp_ag->feat == FEAT_LESS && borg_can_climb()) {
                 /* Take the Up Stair */
                 borg_keypress('<');
                 return true;
@@ -901,7 +901,7 @@ static bool borg_think_dungeon_munchkin(void)
         /* Try to find some stairs */
         if (borg_flow_stair_both(GOAL_FLEE, false))
             return true;
-        if (ag->feat == FEAT_LESS && !OPT(player, birth_force_descend)) {
+        if (ag->feat == FEAT_LESS && borg_can_climb()) {
             /* Take the Up Stair */
             borg_keypress('<');
             return true;
@@ -1491,7 +1491,7 @@ bool borg_think_dungeon(void)
 
         /* Take stairs */
         if (borg_grids[borg.c.y][borg.c.x].feat == FEAT_LESS
-            && !OPT(player, birth_force_descend)) {
+            && borg_can_climb()) {
             borg_keypress('<');
             return true;
         }

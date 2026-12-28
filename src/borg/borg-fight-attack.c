@@ -21,10 +21,12 @@
 
 #ifdef ALLOW_BORG
 
+#include "../effects.h"
 #include "../generate.h"
 #include "../obj-slays.h"
 #include "../obj-util.h"
 #include "../player-calcs.h"
+#include "../project.h"
 #include "../ui-menu.h"
 
 #include "borg-cave-util.h"
@@ -904,17 +906,6 @@ static int borg_launch_damage_one(int i, int dam, int typ, int ammo_location)
         }
         break;
 
-    /* This BORG_ATTACK_ is hacked to work for Mass Genocide.  Since
-     * we cannot mass gen uniques.
-     */
-    case BORG_ATTACK_DISP_ALL:
-        if (rf_has(r_ptr->flags, RF_UNIQUE)) {
-            dam = 0;
-            break;
-        }
-        dam = borg_danger_one_kill(borg.c.y, borg.c.x, 1, i, true, true);
-        break;
-
     case BORG_ATTACK_OLD_CONF:
         dam = 0;
         if (rf_has(r_ptr->flags, RF_NO_CONF))
@@ -994,6 +985,8 @@ static int borg_launch_damage_one(int i, int dam, int typ, int ammo_location)
 
     case BORG_ATTACK_OLD_SLOW:
         dam = 0;
+        if (rf_has(r_ptr->flags, RF_NO_SLOW))
+            break;
         if (kill->speed < r_ptr->speed - 5)
             break;
         if (kill->confused)
@@ -1642,8 +1635,8 @@ static int borg_launch_bolt_at_location(
         return 0;
 
     /* Check monsters and objects in blast radius */
-    for (ry = y2 - rad; ry < y2 + rad; ry++) {
-        for (rx = x2 - rad; rx < x2 + rad; rx++) {
+    for (ry = y2 - rad; ry <= y2 + rad; ry++) {
+        for (rx = x2 - rad; rx <= x2 + rad; rx++) {
 
             /* Bounds check */
             if (!square_in_bounds(cave, loc(rx, ry)))
@@ -1691,7 +1684,8 @@ static int borg_launch_bolt_at_location(
  * and "balls" have a "rad" of "2" or "3", depending on "blast radius".
  *  dispel spells have a rad  of 10
  */
-int borg_launch_bolt(int rad, int dam, int typ, int max, int ammo_location)
+static int borg_launch_bolt_with_beam_chance(
+    int rad, int dam, int typ, int max, int ammo_location, int beam_chance)
 {
     int i     = 0;
     int b_i   = -1;
@@ -1751,9 +1745,30 @@ int borg_launch_bolt(int rad, int dam, int typ, int max, int ammo_location)
 
                 /* Consider it if its a ball spell or right on top of it */
                 if ((rad >= 2 && borg_grids[y][x].feat != FEAT_NONE)
-                    || (y == borg_temp_y[i] && x == borg_temp_x[i]))
-                    n = borg_launch_bolt_at_location(
-                        y, x, rad, dam, typ, max, ammo_location);
+                    || (y == borg_temp_y[i] && x == borg_temp_x[i])) {
+                    if (beam_chance > 0) {
+                        int success_before = successful_target;
+                        int bolt_value = borg_launch_bolt_at_location(
+                            y, x, rad, dam, typ, max, ammo_location);
+                        int success_after_bolt = successful_target;
+                        int beam_value;
+                        int64_t expected_value;
+
+                        /* Keep the beam branch from altering shot history. */
+                        successful_target = success_before;
+                        beam_value = borg_launch_bolt_at_location(
+                            y, x, -1, dam, typ, max, ammo_location);
+                        successful_target = success_after_bolt;
+
+                        expected_value
+                            = (int64_t)bolt_value * (100 - beam_chance)
+                              + (int64_t)beam_value * beam_chance;
+                        n = (int)(expected_value / 100);
+                    } else {
+                        n = borg_launch_bolt_at_location(
+                            y, x, rad, dam, typ, max, ammo_location);
+                    }
+                }
 
                 /* Teleport Other is now considered */
                 if (typ == BORG_ATTACK_AWAY_ALL && n > 0) {
@@ -1821,6 +1836,46 @@ int borg_launch_bolt(int rad, int dam, int typ, int max, int ammo_location)
 
     /* Result */
     return b_n;
+}
+
+static int borg_launch_arc(int degrees, int dam, int typ, int max);
+
+int borg_launch_bolt(int rad, int dam, int typ, int max, int ammo_location)
+{
+    /* A radius below -1 is an arc of that many degrees */
+    if (rad < -1)
+        return borg_launch_arc(-rad, dam, typ, max);
+
+    return borg_launch_bolt_with_beam_chance(
+        rad, dam, typ, max, ammo_location, -1);
+}
+
+static int borg_item_attack_beam_chance(const borg_item *item)
+{
+    const struct object_kind *kind;
+    int chance;
+
+    if (item->kind == 0 || item->kind >= z_info->k_max)
+        return 0;
+
+    kind = &k_info[item->kind];
+    if (kind->tval == TV_WAND)
+        chance = 20;
+    else if (kind->tval == TV_ROD)
+        chance = 10;
+    else
+        return 0;
+
+    for (const struct effect *eff = kind->effect;
+         eff != NULL;
+         eff = eff->next) {
+        if (eff->index == EF_BOLT_OR_BEAM) {
+            chance += eff->other;
+            return MAX(0, MIN(chance, 100));
+        }
+    }
+
+    return 0;
 }
 
 /*
@@ -1959,8 +2014,8 @@ static int borg_launch_arc_at_location(
 
     /* Check monsters and objects in blast radius and on the arc */
     /* for an arc, blast radius starts at player */
-    for (ry = y1 - max; ry < y1 + max; ry++) {
-        for (rx = x1 - max; rx < x1 + max; rx++) {
+    for (ry = y1 - max; ry <= y1 + max; ry++) {
+        for (rx = x1 - max; rx <= x1 + max; rx++) {
 
             /* Bounds check */
             if (!square_in_bounds(cave, loc(rx, ry)))
@@ -1982,8 +2037,8 @@ static int borg_launch_arc_at_location(
 
             /* check on angle */
             /* Reorient current grid for table access. */
-            n2y = y - y1 + 20;
-            n2x = x - x1 + 20;
+            n2y = ry - y1 + 20;
+            n2x = rx - x1 + 20;
 
             /* Find the angular difference (/2) between the lines to
                 * the end of the arc's center-line and to the current grid.
@@ -1998,8 +2053,9 @@ static int borg_launch_arc_at_location(
                 continue;
 
             if (ag->kill)
-                /* Collect damage, lowered by distance */
-                n += borg_launch_bolt_aux_hack(ag->kill, dam / (r + 1), typ, 0);
+                /* Full damage near the source (diameter 4), then falloff */
+                n += borg_launch_bolt_aux_hack(
+                    ag->kill, MIN(dam, 4 * dam / (r + 1)), typ, 0);
 
             if (ag->take && borg_takes[ag->take].kidx)
                 n -= borg_launch_destroy_stuff(ag, typ);
@@ -2442,8 +2498,15 @@ int borg_attack_aux_spell_bolt(const enum borg_spells spell, int rad, int dam,
     /* Choose optimal location */
     if (is_arc)
         b_n = borg_launch_arc(rad, dam, typ, max_range);
-    else
-        b_n = borg_launch_bolt(rad, dam, typ, max_range, 0);
+    else {
+        int beam_chance = borg_get_spell_attack_beam_chance(spell);
+
+        if (beam_chance > 0)
+            b_n = borg_launch_bolt_with_beam_chance(
+                rad, dam, typ, max_range, 0, beam_chance);
+        else
+            b_n = borg_launch_bolt(rad, dam, typ, max_range, 0);
+    }
 
     /* A failed cast spends its turn and mana but deals no attack damage. */
     b_n = borg_attack_spell_expected_value(
@@ -2756,7 +2819,9 @@ static int borg_attack_aux_staff_dispel(int sval, int rad, int dam, int typ)
  */
 static int borg_attack_aux_rod_bolt(int sval, int rad, int dam, int typ)
 {
+    int item;
     int b_n;
+    int beam_chance;
 
     /* No aimed attacks without a visible target. */
     if (borg.trait[BI_ISBLIND] || borg.trait[BI_ISCONFUSED]
@@ -2772,11 +2837,17 @@ static int borg_attack_aux_rod_bolt(int sval, int rad, int dam, int typ)
         return 0;
 
     /* Look for that rod */
-    if (!borg_equips_rod(sval))
+    item = borg_slot(TV_ROD, sval);
+    if (item < 0 || !borg_equips_rod(sval))
         return 0;
 
     /* Choose optimal location */
-    b_n = borg_launch_bolt(rad, dam, typ, z_info->max_range, 0);
+    beam_chance = borg_item_attack_beam_chance(&borg_items[item]);
+    if (beam_chance > 0)
+        b_n = borg_launch_bolt_with_beam_chance(
+            rad, dam, typ, z_info->max_range, 0, beam_chance);
+    else
+        b_n = borg_launch_bolt(rad, dam, typ, z_info->max_range, 0);
 
     /* Simulation */
     if (borg_simulate)
@@ -2802,8 +2873,8 @@ static int borg_attack_aux_wand_bolt(
     int sval, int rad, int dam, int typ, int selection)
 {
     int i;
-
     int b_n;
+    int beam_chance;
 
     /* No aimed attacks without a visible target. */
     if (borg.trait[BI_ISBLIND] || borg.trait[BI_ISCONFUSED]
@@ -2834,7 +2905,12 @@ static int borg_attack_aux_wand_bolt(
         return 0;
 
     /* Choose optimal location */
-    b_n = borg_launch_bolt(rad, dam, typ, z_info->max_range, 0);
+    beam_chance = borg_item_attack_beam_chance(&borg_items[i]);
+    if (beam_chance > 0)
+        b_n = borg_launch_bolt_with_beam_chance(
+            rad, dam, typ, z_info->max_range, 0, beam_chance);
+    else
+        b_n = borg_launch_bolt(rad, dam, typ, z_info->max_range, 0);
 
     /* Penalize charge usage */
     if (borg.trait[BI_CLEVEL] > 5)
@@ -3775,6 +3851,215 @@ static int borg_attack_aux_artifact_holcolleth(void)
 }
 
 /*
+ * One attack effect of a live item or activation, in the borg's terms
+ */
+struct borg_shot {
+    int  rad; /* -1 beam, 0 bolt, 10 sight, else ball radius or arc degrees */
+    int  dam; /* average damage; status types ignore it */
+    int  typ; /* BORG_ATTACK_* */
+    bool arc;
+};
+
+static int borg_proj_attack_type(int proj)
+{
+    switch (proj) {
+    case PROJ_ACID: return BORG_ATTACK_ACID;
+    case PROJ_ELEC: return BORG_ATTACK_ELEC;
+    case PROJ_FIRE: return BORG_ATTACK_FIRE;
+    case PROJ_COLD: return BORG_ATTACK_COLD;
+    case PROJ_POIS: return BORG_ATTACK_POIS;
+    case PROJ_LIGHT: return BORG_ATTACK_LIGHT;
+    case PROJ_DARK: return BORG_ATTACK_DARK;
+    case PROJ_SOUND: return BORG_ATTACK_SOUND;
+    case PROJ_SHARD: return BORG_ATTACK_SHARD;
+    case PROJ_NEXUS: return BORG_ATTACK_NEXUS;
+    case PROJ_NETHER: return BORG_ATTACK_NETHER;
+    case PROJ_CHAOS: return BORG_ATTACK_CHAOS;
+    case PROJ_DISEN: return BORG_ATTACK_DISEN;
+    case PROJ_WATER: return BORG_ATTACK_WATER;
+    case PROJ_ICE: return BORG_ATTACK_ICE;
+    case PROJ_GRAVITY: return BORG_ATTACK_GRAVITY;
+    case PROJ_INERTIA: return BORG_ATTACK_INERTIA;
+    case PROJ_FORCE: return BORG_ATTACK_FORCE;
+    case PROJ_TIME: return BORG_ATTACK_TIME;
+    case PROJ_PLASMA: return BORG_ATTACK_PLASMA;
+    case PROJ_METEOR: return BORG_ATTACK_METEOR;
+    case PROJ_MANA: return BORG_ATTACK_MANA;
+    case PROJ_HOLY_ORB: return BORG_ATTACK_HOLY_ORB;
+    case PROJ_MISSILE:
+    case PROJ_ARROW:
+    /* Dispel all damages everything; BORG_ATTACK_DISP_ALL removes */
+    case PROJ_DISP_ALL: return BORG_ATTACK_MISSILE;
+    case PROJ_LIGHT_WEAK: return BORG_ATTACK_LIGHT_WEAK;
+    case PROJ_KILL_WALL: return BORG_ATTACK_KILL_WALL;
+    case PROJ_DISP_EVIL: return BORG_ATTACK_DISP_EVIL;
+    case PROJ_DISP_UNDEAD: return BORG_ATTACK_DISP_UNDEAD;
+    case PROJ_TURN_ALL: return BORG_ATTACK_TURN_ALL;
+    case PROJ_SLEEP_ALL: return BORG_ATTACK_OLD_SLEEP;
+    case PROJ_MON_SLOW: return BORG_ATTACK_OLD_SLOW;
+    case PROJ_MON_CONF: return BORG_ATTACK_OLD_CONF;
+    case PROJ_MON_HOLD: return BORG_ATTACK_OLD_HOLD;
+    case PROJ_MON_DRAIN: return BORG_ATTACK_OLD_DRAIN;
+    default: return -1;
+    }
+}
+
+static bool borg_effect_shot(
+    const struct effect *effect, struct borg_shot *shot)
+{
+    shot->arc = false;
+
+    switch (effect->index) {
+    case EF_BOLT:
+    case EF_BOLT_AWARE:
+    case EF_BOLT_OR_BEAM:
+    case EF_BOLT_STATUS:
+    case EF_BOLT_STATUS_DAM:
+        shot->rad = 0;
+        break;
+    case EF_BEAM:
+    case EF_LINE:
+        shot->rad = -1;
+        break;
+    case EF_BALL:
+        shot->rad = effect->radius ? effect->radius : 2;
+        if (effect->other)
+            shot->rad += player->lev / effect->other;
+        break;
+    case EF_STAR_BALL:
+        shot->rad = effect->radius;
+        break;
+    case EF_STAR:
+        /* Approximate the beams in all eight directions */
+        shot->rad = 7;
+        break;
+    case EF_PROJECT_LOS:
+    case EF_PROJECT_LOS_AWARE:
+        shot->rad = 10;
+        break;
+    case EF_ARC:
+    case EF_BREATH:
+        /* The core never breathes narrower than 20 degrees */
+        shot->rad = MAX(effect->other, 20);
+        shot->arc = true;
+        break;
+    default:
+        return false;
+    }
+
+    shot->typ = borg_proj_attack_type(effect->subtype);
+    shot->dam = effect->dice
+        ? dice_evaluate(effect->dice, player->lev, AVERAGE, NULL)
+        : 0;
+
+    return shot->typ >= 0;
+}
+
+/*
+ * Simulate/Apply the attack of a wand, rod, staff or ring from its live kind
+ */
+static int borg_attack_kind(int tval, int sval)
+{
+    const struct effect *effect = k_info[borg_lookup_kind(tval, sval)].effect;
+    struct borg_shot     shot;
+    int                  rad;
+
+    while (effect && !borg_effect_shot(effect, &shot))
+        effect = effect->next;
+    if (!effect)
+        return 0;
+
+    /* borg_launch_bolt() treats a radius below -1 as arc degrees */
+    rad = shot.arc ? -shot.rad : shot.rad;
+
+    switch (tval) {
+    case TV_WAND:
+        return borg_attack_aux_wand_bolt(sval, rad, shot.dam, shot.typ, -1);
+    case TV_ROD:
+        return borg_attack_aux_rod_bolt(sval, rad, shot.dam, shot.typ);
+    case TV_STAFF:
+        return borg_attack_aux_staff_dispel(sval, rad, shot.dam, shot.typ);
+    case TV_RING:
+        return borg_attack_aux_ring(sval, rad, shot.dam, shot.typ);
+    default:
+        return 0;
+    }
+}
+
+/*
+ * One effect of dragon armour (id is sval) or an activation (id is index)
+ */
+static int borg_attack_choice(
+    bool dragon, int id, const struct effect *effect, int selection)
+{
+    struct borg_shot shot;
+
+    if (!borg_effect_shot(effect, &shot))
+        return 0;
+
+    if (dragon)
+        return borg_attack_aux_dragon(
+            id, shot.rad, shot.dam, shot.typ, selection);
+
+    return borg_attack_aux_activation(id, shot.arc ? -shot.rad : shot.rad,
+        shot.dam, shot.typ, activations[id].aim, selection);
+}
+
+/*
+ * Simulate/Apply dragon armour or an activation.  A SELECT effect offers the
+ * following effects as menu choices ('a' picks at random), so simulate each
+ * choice and use the best.
+ */
+static int borg_attack_effect(
+    bool dragon, int id, const struct effect *effect)
+{
+    struct borg_shot     shot;
+    const struct effect *choice;
+    const struct effect *best_choice = NULL;
+    bool                 simulate    = borg_simulate;
+    int                  choices, best = 0, best_value = 0;
+
+    if (effect && effect->index == EF_SELECT) {
+        choices = dice_evaluate(effect->dice, player->lev, AVERAGE, NULL);
+        choice  = effect->next;
+
+        borg_simulate = true;
+        for (int i = 0; i < choices && choice; i++, choice = choice->next) {
+            int value = borg_attack_choice(dragon, id, choice, i);
+
+            if (!best_choice || value > best_value) {
+                best        = i;
+                best_choice = choice;
+                best_value  = value;
+            }
+        }
+        borg_simulate = simulate;
+
+        if (!simulate && best_choice)
+            best_value = borg_attack_choice(dragon, id, best_choice, best);
+
+        return best_value;
+    }
+
+    while (effect && !borg_effect_shot(effect, &shot))
+        effect = effect->next;
+
+    return effect ? borg_attack_choice(dragon, id, effect, -1) : 0;
+}
+
+static int borg_attack_dragon(int sval)
+{
+    return borg_attack_effect(
+        true, sval, k_info[borg_lookup_kind(TV_DRAG_ARMOR, sval)].effect);
+}
+
+static int borg_attack_activation(int activation)
+{
+    return borg_attack_effect(
+        false, activation, activations[activation].effect);
+}
+
+/*
  * Simulate/Apply the optimal result of using the given "type" of attack
  */
 int borg_calculate_attack_effectiveness(int attack_type)
@@ -3862,7 +4147,9 @@ int borg_calculate_attack_effectiveness(int attack_type)
     /* Spell -- magic missile EMERGENCY*/
     case BF_SPELL_MAGIC_MISSILE_RESERVE:
         rad = 0;
-        dam = ((((borg.trait[BI_CLEVEL] - 1) / 5) + 3) * (4 + 1));
+        dam = borg_get_spell_attack_damage(MAGIC_MISSILE);
+        if (dam <= 0)
+            dam = ((((borg.trait[BI_CLEVEL] - 1) / 5) + 3) * (4 + 1)) / 2;
         return (borg_attack_aux_spell_bolt_reserve(
             MAGIC_MISSILE, rad, dam, BORG_ATTACK_MISSILE, z_info->max_range));
 
@@ -3934,7 +4221,7 @@ int borg_calculate_attack_effectiveness(int attack_type)
             rad = 1;
         if (dam <= 0)
             dam = (30 + borg.trait[BI_CLEVEL] / 2)
-                  + (borg.trait[BI_CLEVEL] / 20) + 2;
+                  * (borg.trait[BI_CLEVEL] / 20 + 2);
         return (borg_attack_aux_spell_bolt(
             METEOR_SWARM, rad, dam, BORG_ATTACK_METEOR, z_info->max_range, false));
 
@@ -3998,12 +4285,10 @@ int borg_calculate_attack_effectiveness(int attack_type)
 
     /* Prayer -- blind creature */
     case BF_SPELL_BLIND_CREATURE:
-        rad = 0;
-        dam = borg_get_spell_attack_damage(FRIGHTEN);
-        if (dam <= 0)
-            dam = 10;
-        return (borg_attack_aux_spell_bolt(
-            FRIGHTEN, rad, dam, BORG_ATTACK_OLD_CONF, z_info->max_range, false));
+        /* No live spell blinds or confuses through FRIGHTEN (Scare Monster);
+         * it is scored as fear by BF_SPELL_FRIGHTEN.
+         */
+        return 0;
 
     /* Druid - Trance */
     case BF_SPELL_TRANCE:
@@ -4315,89 +4600,35 @@ int borg_calculate_attack_effectiveness(int attack_type)
         return (borg_attack_aux_spell_bolt(CLOUD_KILL, rad, dam,
             BORG_ATTACK_POIS, z_info->max_range, false));
 
-    /* ROD -- slow monster */
+    /*
+     * Rods, wands, staves, rings, dragon armour and activations take damage,
+     * radius, shape and element from their live effects.
+     */
     case BF_ROD_SLOW_MONSTER:
-        dam = 10;
-        rad = 0;
-        return (borg_attack_aux_rod_bolt(
-            sv_rod_slow_monster, rad, dam, BORG_ATTACK_OLD_SLOW));
-
-    /* ROD -- sleep monster */
+        return borg_attack_kind(TV_ROD, sv_rod_slow_monster);
+    /* The "sleep monster" rod is Hold Monster */
     case BF_ROD_SLEEP_MONSTER:
-        dam = 10;
-        rad = 0;
-        return (borg_attack_aux_rod_bolt(
-            sv_rod_sleep_monster, rad, dam, BORG_ATTACK_OLD_SLEEP));
-
-    /* Rod -- elec bolt */
+        return borg_attack_kind(TV_ROD, sv_rod_sleep_monster);
     case BF_ROD_ELEC_BOLT:
-        rad = -1;
-        dam = 6 * (6 + 1) / 2;
-        return (borg_attack_aux_rod_bolt(
-            sv_rod_elec_bolt, rad, dam, BORG_ATTACK_ELEC));
-
-    /* Rod -- cold bolt */
+        return borg_attack_kind(TV_ROD, sv_rod_elec_bolt);
     case BF_ROD_COLD_BOLT:
-        rad = 0;
-        dam = 12 * (8 + 1) / 2;
-        return (borg_attack_aux_rod_bolt(
-            sv_rod_cold_bolt, rad, dam, BORG_ATTACK_COLD));
-
-    /* Rod -- acid bolt */
+        return borg_attack_kind(TV_ROD, sv_rod_cold_bolt);
     case BF_ROD_ACID_BOLT:
-        rad = 0;
-        dam = 12 * (8 + 1) / 2;
-        return (borg_attack_aux_rod_bolt(
-            sv_rod_acid_bolt, rad, dam, BORG_ATTACK_ACID));
-
-    /* Rod -- fire bolt */
+        return borg_attack_kind(TV_ROD, sv_rod_acid_bolt);
     case BF_ROD_FIRE_BOLT:
-        rad = 0;
-        dam = 12 * (8 + 1) / 2;
-        return (borg_attack_aux_rod_bolt(
-            sv_rod_fire_bolt, rad, dam, BORG_ATTACK_FIRE));
-
-    /* Rod -- light beam */
+        return borg_attack_kind(TV_ROD, sv_rod_fire_bolt);
     case BF_ROD_LIGHT_BEAM:
-        rad = -1;
-        dam = (6 * (8 + 1) / 2);
-        return (borg_attack_aux_rod_bolt(
-            sv_rod_light, rad, dam, BORG_ATTACK_LIGHT_WEAK));
-
-    /* Rod -- drain life */
+        return borg_attack_kind(TV_ROD, sv_rod_light);
     case BF_ROD_DRAIN_LIFE:
-        rad = 0;
-        dam = (150);
-        return (borg_attack_aux_rod_bolt(
-            sv_rod_drain_life, rad, dam, BORG_ATTACK_OLD_DRAIN));
-
-    /* Rod -- elec ball */
+        return borg_attack_kind(TV_ROD, sv_rod_drain_life);
     case BF_ROD_ELEC_BALL:
-        rad = 2;
-        dam = 64;
-        return (borg_attack_aux_rod_bolt(
-            sv_rod_elec_ball, rad, dam, BORG_ATTACK_ELEC));
-
-    /* Rod -- acid ball */
+        return borg_attack_kind(TV_ROD, sv_rod_elec_ball);
     case BF_ROD_COLD_BALL:
-        rad = 2;
-        dam = 100;
-        return (borg_attack_aux_rod_bolt(
-            sv_rod_cold_ball, rad, dam, BORG_ATTACK_COLD));
-
-    /* Rod -- acid ball */
+        return borg_attack_kind(TV_ROD, sv_rod_cold_ball);
     case BF_ROD_ACID_BALL:
-        rad = 2;
-        dam = 120;
-        return (borg_attack_aux_rod_bolt(
-            sv_rod_acid_ball, rad, dam, BORG_ATTACK_ACID));
-
-    /* Rod -- fire ball */
+        return borg_attack_kind(TV_ROD, sv_rod_acid_ball);
     case BF_ROD_FIRE_BALL:
-        rad = 2;
-        dam = 144;
-        return (borg_attack_aux_rod_bolt(
-            sv_rod_fire_ball, rad, dam, BORG_ATTACK_FIRE));
+        return borg_attack_kind(TV_ROD, sv_rod_fire_ball);
 
     /* Rod -- unid'd rod */
     case BF_ROD_UNKNOWN:
@@ -4411,136 +4642,44 @@ int borg_calculate_attack_effectiveness(int attack_type)
         dam = 75;
         return (borg_attack_aux_wand_bolt_unknown(dam, BORG_ATTACK_MISSILE));
 
-    /* Wand -- magic missile */
     case BF_WAND_MAGIC_MISSILE:
-        rad = 0;
-        dam = 3 * (4 + 1) / 2;
-        return (borg_attack_aux_wand_bolt(
-            sv_wand_magic_missile, rad, dam, BORG_ATTACK_MISSILE, -1));
-
-    /* Wand -- slow monster */
+        return borg_attack_kind(TV_WAND, sv_wand_magic_missile);
     case BF_WAND_SLOW_MONSTER:
-        rad = 0;
-        dam = 10;
-        return (borg_attack_aux_wand_bolt(
-            sv_wand_slow_monster, rad, dam, BORG_ATTACK_OLD_SLOW, -1));
-
-    /* Wand -- sleep monster */
+        return borg_attack_kind(TV_WAND, sv_wand_slow_monster);
     case BF_WAND_HOLD_MONSTER:
-        rad = 0;
-        dam = 10;
-        return (borg_attack_aux_wand_bolt(
-            sv_wand_hold_monster, rad, dam, BORG_ATTACK_OLD_SLEEP, -1));
-
-    /* Wand -- fear monster */
+        return borg_attack_kind(TV_WAND, sv_wand_hold_monster);
     case BF_WAND_FEAR_MONSTER:
-        rad = 0;
-        dam = 2 * (6 + 1) / 2;
-        return (borg_attack_aux_wand_bolt(
-            sv_wand_fear_monster, rad, dam, BORG_ATTACK_TURN_ALL, -1));
-
-    /* Wand -- conf monster */
+        return borg_attack_kind(TV_WAND, sv_wand_fear_monster);
     case BF_WAND_CONFUSE_MONSTER:
-        rad = 0;
-        dam = 2 * (6 + 1) / 2;
-        return (borg_attack_aux_wand_bolt(
-            sv_wand_confuse_monster, rad, dam, BORG_ATTACK_OLD_CONF, -1));
-
-    /* Wand -- elec bolt */
+        return borg_attack_kind(TV_WAND, sv_wand_confuse_monster);
     case BF_WAND_ELEC_BOLT:
-        dam = 6 * (6 + 1) / 2;
-        rad = -1;
-        return (borg_attack_aux_wand_bolt(
-            sv_wand_elec_bolt, rad, dam, BORG_ATTACK_ELEC, -1));
-
-    /* Wand -- cold bolt */
+        return borg_attack_kind(TV_WAND, sv_wand_elec_bolt);
     case BF_WAND_COLD_BOLT:
-        dam = 12 * (8 + 1) / 2;
-        rad = 0;
-        return (borg_attack_aux_wand_bolt(
-            sv_wand_cold_bolt, rad, dam, BORG_ATTACK_COLD, -1));
-
-    /* Wand -- acid bolt */
+        return borg_attack_kind(TV_WAND, sv_wand_cold_bolt);
     case BF_WAND_ACID_BOLT:
-        rad = 0;
-        dam = 5 * (8 + 1) / 2;
-        return (borg_attack_aux_wand_bolt(
-            sv_wand_acid_bolt, rad, dam, BORG_ATTACK_ACID, -1));
-
-    /* Wand -- fire bolt */
+        return borg_attack_kind(TV_WAND, sv_wand_acid_bolt);
     case BF_WAND_FIRE_BOLT:
-        rad = 0;
-        dam = 12 * (8 + 1) / 2;
-        return (borg_attack_aux_wand_bolt(
-            sv_wand_fire_bolt, rad, dam, BORG_ATTACK_FIRE, -1));
-
-    /* Wand -- light beam */
+        return borg_attack_kind(TV_WAND, sv_wand_fire_bolt);
     case BF_WAND_LIGHT_BEAM:
-        rad = -1;
-        dam = (6 * (8 + 1) / 2);
-        return (borg_attack_aux_wand_bolt(
-            sv_wand_light, rad, dam, BORG_ATTACK_LIGHT_WEAK, -1));
-
-    /* Wand -- stinking cloud */
+        return borg_attack_kind(TV_WAND, sv_wand_light);
     case BF_WAND_STINKING_CLOUD:
-        rad = 2;
-        dam = 12;
-        return (borg_attack_aux_wand_bolt(
-            sv_wand_stinking_cloud, rad, dam, BORG_ATTACK_POIS, -1));
-
-    /* Wand -- elec ball */
+        return borg_attack_kind(TV_WAND, sv_wand_stinking_cloud);
     case BF_WAND_ELEC_BALL:
-        rad = 2;
-        dam = 64;
-        return (borg_attack_aux_wand_bolt(
-            sv_wand_elec_ball, rad, dam, BORG_ATTACK_ELEC, -1));
-
-    /* Wand -- acid ball */
+        return borg_attack_kind(TV_WAND, sv_wand_elec_ball);
     case BF_WAND_COLD_BALL:
-        rad = 2;
-        dam = 100;
-        return (borg_attack_aux_wand_bolt(
-            sv_wand_cold_ball, rad, dam, BORG_ATTACK_COLD, -1));
-
-    /* Wand -- acid ball */
+        return borg_attack_kind(TV_WAND, sv_wand_cold_ball);
     case BF_WAND_ACID_BALL:
-        rad = 2;
-        dam = 120;
-        return (borg_attack_aux_wand_bolt(
-            sv_wand_acid_ball, rad, dam, BORG_ATTACK_ACID, -1));
-
-    /* Wand -- fire ball */
+        return borg_attack_kind(TV_WAND, sv_wand_acid_ball);
     case BF_WAND_FIRE_BALL:
-        rad = 2;
-        dam = 144;
-        return (borg_attack_aux_wand_bolt(
-            sv_wand_fire_ball, rad, dam, BORG_ATTACK_FIRE, -1));
-
-    /* Wand -- dragon cold */
+        return borg_attack_kind(TV_WAND, sv_wand_fire_ball);
     case BF_WAND_DRAGON_COLD:
-        rad = 3;
-        dam = 160;
-        return (borg_attack_aux_wand_bolt(
-            sv_wand_dragon_cold, rad, dam, BORG_ATTACK_COLD, -1));
-
-    /* Wand -- dragon fire */
+        return borg_attack_kind(TV_WAND, sv_wand_dragon_cold);
     case BF_WAND_DRAGON_FIRE:
-        rad = 3;
-        dam = 200;
-        return (borg_attack_aux_wand_bolt(
-            sv_wand_dragon_fire, rad, dam, BORG_ATTACK_FIRE, -1));
-
-    /* Wand -- annihilation */
+        return borg_attack_kind(TV_WAND, sv_wand_dragon_fire);
     case BF_WAND_ANNIHILATION:
-        dam = 250;
-        return (borg_attack_aux_wand_bolt(
-            sv_wand_annihilation, rad, dam, BORG_ATTACK_OLD_DRAIN, -1));
-
-    /* Wand -- drain life */
+        return borg_attack_kind(TV_WAND, sv_wand_annihilation);
     case BF_WAND_DRAIN_LIFE:
-        dam = 150;
-        return (borg_attack_aux_wand_bolt(
-            sv_wand_drain_life, rad, dam, BORG_ATTACK_OLD_DRAIN, -1));
+        return borg_attack_kind(TV_WAND, sv_wand_drain_life);
 
     /* Wand -- wand of wonder */
     case BF_WAND_WONDER:
@@ -4548,332 +4687,115 @@ int borg_calculate_attack_effectiveness(int attack_type)
         return (borg_attack_aux_wand_bolt(
             sv_wand_wonder, rad, dam, BORG_ATTACK_MISSILE, -1));
 
-    /* Staff -- Sleep Monsters */
     case BF_STAFF_SLEEP_MONSTERS:
-        dam = 60;
-        rad = 10;
-        return (borg_attack_aux_staff_dispel(
-            sv_staff_sleep_monsters, rad, dam, BORG_ATTACK_OLD_SLEEP));
-
-    /* Staff -- Slow Monsters */
+        return borg_attack_kind(TV_STAFF, sv_staff_sleep_monsters);
     case BF_STAFF_SLOW_MONSTERS:
-        dam = 60;
-        rad = 10;
-        return (borg_attack_aux_staff_dispel(
-            sv_staff_slow_monsters, rad, dam, BORG_ATTACK_OLD_SLOW));
-
-    /* Staff -- Dispel Evil */
+        return borg_attack_kind(TV_STAFF, sv_staff_slow_monsters);
     case BF_STAFF_DISPEL_EVIL:
-        dam = 60;
-        rad = 10;
-        return (borg_attack_aux_staff_dispel(
-            sv_staff_dispel_evil, rad, dam, BORG_ATTACK_DISP_EVIL));
-
-    /* Staff -- Power */
+        return borg_attack_kind(TV_STAFF, sv_staff_dispel_evil);
     case BF_STAFF_POWER:
-        dam = 120;
-        rad = 10;
-        return (borg_attack_aux_staff_dispel(
-            sv_staff_power, rad, dam, BORG_ATTACK_TURN_ALL));
-
-    /* Staff -- holiness */
+        return borg_attack_kind(TV_STAFF, sv_staff_power);
     case BF_STAFF_HOLINESS:
+        /* Overvalue it when badly hurt, since it also heals */
         if (borg.trait[BI_CURHP] < borg.trait[BI_MAXHP] / 2)
-            dam = 500;
-        else
-            dam = 120;
-        rad = 10;
-        return (borg_attack_aux_staff_dispel(
-            sv_staff_holiness, rad, dam, BORG_ATTACK_DISP_EVIL));
+            return borg_attack_aux_staff_dispel(
+                sv_staff_holiness, 10, 500, BORG_ATTACK_DISP_EVIL);
+        return borg_attack_kind(TV_STAFF, sv_staff_holiness);
 
-    /* Artifact -- Narthanc- fire bolt 9d8*/
     case BF_ACT_FIRE_BOLT:
-        rad = 0;
-        dam = (9 * (8 + 1) / 2);
-        return (borg_attack_aux_activation(
-            act_fire_bolt, rad, dam, BORG_ATTACK_FIRE, true, -1));
-
-    /* Artifact -- Anduril & Firestar- fire ball 72*/
+        return borg_attack_activation(act_fire_bolt);
     case BF_ACT_FIRE_BALL72:
-        rad = 2;
-        dam = 72;
-        return (borg_attack_aux_activation(
-            act_fire_ball72, rad, dam, BORG_ATTACK_FIRE, true, -1));
-
-    /* Artifact -- Gothmog- FIRE BALL 144 */
+        return borg_attack_activation(act_fire_ball72);
     case BF_ACT_FIRE_BALL:
-        rad = 2;
-        dam = 144;
-        return (borg_attack_aux_activation(
-            act_fire_ball, rad, dam, BORG_ATTACK_FIRE, true, -1));
-
-    /* Artifact -- Nimthanc & Paurnimmen- frost bolt 6d8*/
+        return borg_attack_activation(act_fire_ball);
     case BF_ACT_COLD_BOLT:
-        rad = 0;
-        dam = (6 * (8 + 1) / 2);
-        return (borg_attack_aux_activation(
-            act_cold_bolt, rad, dam, BORG_ATTACK_COLD, true, -1));
-
-    /* Artifact -- Belangil- frost ball 50 */
+        return borg_attack_activation(act_cold_bolt);
     case BF_ACT_COLD_BALL50:
-        rad = 2;
-        dam = 50;
-        return (borg_attack_aux_activation(
-            act_cold_ball50, rad, dam, BORG_ATTACK_COLD, true, -1));
-
-    /* Artifact -- Aranr(u + acute accent)th- frost bolt 12d8*/
+        return borg_attack_activation(act_cold_ball50);
     case BF_ACT_COLD_BOLT2:
-        rad = 0;
-        dam = (12 * (8 + 1) / 2);
-        return (borg_attack_aux_activation(
-            act_cold_bolt2, rad, dam, BORG_ATTACK_COLD, true, -1));
-
-    /* Artifact -- Ringil- frost ball 100*/
+        return borg_attack_activation(act_cold_bolt2);
     case BF_ACT_COLD_BALL100:
-        rad = 2;
-        dam = 100;
-        return (borg_attack_aux_activation(
-            act_cold_ball100, rad, dam, BORG_ATTACK_COLD, true, -1));
-
-    /* Artifact -- Dethanc- electric bolt 6d6*/
+        return borg_attack_activation(act_cold_ball100);
     case BF_ACT_ELEC_BOLT:
-        rad = -1;
-        dam = (6 * (6 + 1) / 2);
-        return (borg_attack_aux_activation(
-            act_elec_bolt, rad, dam, BORG_ATTACK_ELEC, true, -1));
-
-    /* Artifact -- Rilia- poison gas 12*/
+        return borg_attack_activation(act_elec_bolt);
     case BF_ACT_STINKING_CLOUD:
-        rad = 2;
-        dam = 12;
-        return (borg_attack_aux_activation(
-            act_stinking_cloud, rad, dam, BORG_ATTACK_POIS, true, -1));
-
-    /* Artifact -- Theoden- drain Life 120*/
+        return borg_attack_activation(act_stinking_cloud);
     case BF_ACT_DRAIN_LIFE2:
-        rad = 0;
-        dam = 120;
-        return (borg_attack_aux_activation(
-            act_drain_life2, rad, dam, BORG_ATTACK_OLD_DRAIN, true, -1));
-
-    /* Artifact -- Totila- confustion */
+        return borg_attack_activation(act_drain_life2);
     case BF_ACT_CONFUSE2:
-        rad = 0;
-        dam = 20;
-        return (borg_attack_aux_activation(
-            act_confuse2, rad, dam, BORG_ATTACK_OLD_CONF, true, -1));
+        return borg_attack_activation(act_confuse2);
 
     /* Artifact -- Holcolleth -- sleep ii and sanctuary */
     case BF_ACT_SLEEPII:
-        dam = 10;
         return (borg_attack_aux_artifact_holcolleth());
 
-    /* Artifact -- TURMIL- drain life 90 */
     case BF_ACT_DRAIN_LIFE1:
-        rad = 0;
-        dam = 90;
-        return (borg_attack_aux_activation(
-            act_drain_life1, rad, dam, BORG_ATTACK_OLD_DRAIN, true, -1));
-
-    /* Artifact -- Fingolfin- spikes 150 */
+        return borg_attack_activation(act_drain_life1);
     case BF_ACT_ARROW:
-        rad = 0;
-        dam = 150;
-        return (borg_attack_aux_activation(
-            act_arrow, rad, dam, BORG_ATTACK_MISSILE, true, -1));
-
-    /* Artifact -- Cammithrim- Magic Missile 3d4 */
+        return borg_attack_activation(act_arrow);
     case BF_ACT_MISSILE:
-        rad = 0;
-        dam = (3 * (4 + 1) / 2);
-        return (borg_attack_aux_activation(
-            act_missile, rad, dam, BORG_ATTACK_MISSILE, true, -1));
-
-    /* Artifact -- Paurnen- ACID bolt 5d8 */
+        return borg_attack_activation(act_missile);
     case BF_ACT_ACID_BOLT:
-        rad = 0;
-        dam = (5 * (8 + 1) / 2);
-        return (borg_attack_aux_activation(
-            act_acid_bolt, rad, dam, BORG_ATTACK_ACID, true, -1));
-
-    /* Artifact -- INGWE- DISPEL EVIL X5 */
+        return borg_attack_activation(act_acid_bolt);
     case BF_ACT_DISPEL_EVIL:
-        rad = 10;
-        dam = (10 + (borg.trait[BI_CLEVEL] * 5) / 2);
-        return (borg_attack_aux_activation(
-            act_dispel_evil, rad, dam, BORG_ATTACK_DISP_EVIL, true, -1));
-
-    /* Artifact -- E(o + diaresis)l -- Mana Bolt 12d8 */
+        return borg_attack_activation(act_dispel_evil);
     case BF_ACT_MANA_BOLT:
-        rad = 0;
-        dam = (12 * (8 + 1)) / 2;
-        return (borg_attack_aux_activation(
-            act_mana_bolt, rad, dam, BORG_ATTACK_MANA, true, -1));
-
-    /* Artifact -- Razorback and Mediator */
+        return borg_attack_activation(act_mana_bolt);
     case BF_ACT_STAR_BALL:
-        rad = 3;
-        dam = 150;
-        return (borg_attack_aux_activation(
-            act_star_ball, rad, dam, BORG_ATTACK_ELEC, true, -1));
-
-    /* Artifact -- Gil-galad */
+        return borg_attack_activation(act_star_ball);
     case BF_ACT_STARLIGHT2:
-        rad = 7;
-        dam = (10 * (8 + 1)) / 2;
-        return (borg_attack_aux_activation(
-            act_starlight2, rad, dam, BORG_ATTACK_LIGHT, false, -1));
-
-    /* Artifact -- randarts */
+        return borg_attack_activation(act_starlight2);
     case BF_ACT_STARLIGHT:
-        rad = 7;
-        dam = (6 * (8 + 1)) / 2;
-        return (borg_attack_aux_activation(
-            act_starlight, rad, dam, BORG_ATTACK_LIGHT, false, -1));
+        return borg_attack_activation(act_starlight);
 
     case BF_ACT_MON_SLOW:
-        rad = 0;
-        dam = 20;
-        return (borg_attack_aux_activation(
-            act_mon_slow, rad, dam, BORG_ATTACK_OLD_SLOW, true, -1));
-
+        return borg_attack_activation(act_mon_slow);
     case BF_ACT_MON_CONFUSE:
-        rad = 0;
-        dam = 2 * (6 + 1) / 2;
-        return (borg_attack_aux_activation(
-            act_mon_confuse, rad, dam, BORG_ATTACK_OLD_CONF, true, -1));
-
+        return borg_attack_activation(act_mon_confuse);
     case BF_ACT_SLEEP_ALL:
-        rad = 0;
-        dam = 60;
-        return (borg_attack_aux_activation(
-            act_sleep_all, rad, dam, BORG_ATTACK_OLD_SLEEP, true, -1));
-
+        return borg_attack_activation(act_sleep_all);
     case BF_ACT_FEAR_MONSTER:
-        rad = 0;
-        dam = 2 * (6 + 1) / 2;
-        return (borg_attack_aux_activation(
-            act_mon_scare, rad, dam, BORG_ATTACK_TURN_ALL, true, -1));
-
+        return borg_attack_activation(act_mon_scare);
     case BF_ACT_LIGHT_BEAM:
-        rad = -1;
-        dam = (6 * (8 + 1) / 2);
-        return (borg_attack_aux_activation(
-            act_light_line, rad, dam, BORG_ATTACK_LIGHT_WEAK, true, -1));
-
+        return borg_attack_activation(act_light_line);
     case BF_ACT_DRAIN_LIFE3:
-        rad = 0;
-        dam = 150;
-        return (borg_attack_aux_activation(
-            act_drain_life3, rad, dam, BORG_ATTACK_OLD_DRAIN, true, -1));
-
+        return borg_attack_activation(act_drain_life3);
     case BF_ACT_DRAIN_LIFE4:
-        rad = 0;
-        dam = 250;
-        return (borg_attack_aux_activation(
-            act_drain_life4, rad, dam, BORG_ATTACK_OLD_DRAIN, true, -1));
-
+        return borg_attack_activation(act_drain_life4);
     case BF_ACT_ELEC_BALL:
-        rad = 2;
-        dam = 64;
-        return (borg_attack_aux_activation(
-            act_elec_ball, rad, dam, BORG_ATTACK_ELEC, true, -1));
-
+        return borg_attack_activation(act_elec_ball);
     case BF_ACT_ELEC_BALL2:
-        rad = 2;
-        dam = 250;
-        return (borg_attack_aux_activation(
-            act_elec_ball2, rad, dam, BORG_ATTACK_ELEC, true, -1));
-
+        return borg_attack_activation(act_elec_ball2);
     case BF_ACT_ACID_BOLT2:
-        rad = 0;
-        dam = (10 * (8 + 1) / 2);
-        return (borg_attack_aux_activation(
-            act_acid_bolt2, rad, dam, BORG_ATTACK_ACID, true, -1));
-
+        return borg_attack_activation(act_acid_bolt2);
     case BF_ACT_ACID_BOLT3:
-        rad = 0;
-        dam = (12 * (8 + 1) / 2);
-        return (borg_attack_aux_activation(
-            act_acid_bolt2, rad, dam, BORG_ATTACK_ACID, true, -1));
-
+        return borg_attack_activation(act_acid_bolt3);
     case BF_ACT_ACID_BALL:
-        rad = 2;
-        dam = 120;
-        return (borg_attack_aux_activation(
-            act_acid_ball, rad, dam, BORG_ATTACK_ACID, true, -1));
-
+        return borg_attack_activation(act_acid_ball);
     case BF_ACT_COLD_BALL160:
-        rad = 2;
-        dam = 160;
-        return (borg_attack_aux_activation(
-            act_cold_ball160, rad, dam, BORG_ATTACK_COLD, true, -1));
-
+        return borg_attack_activation(act_cold_ball160);
     case BF_ACT_COLD_BALL2:
-        rad = 2;
-        dam = 200;
-        return (borg_attack_aux_activation(
-            act_cold_ball2, rad, dam, BORG_ATTACK_COLD, true, -1));
-
+        return borg_attack_activation(act_cold_ball2);
     case BF_ACT_FIRE_BALL2:
-        rad = 2;
-        dam = 120;
-        return (borg_attack_aux_activation(
-            act_fire_ball2, rad, dam, BORG_ATTACK_FIRE, true, -1));
-
+        return borg_attack_activation(act_fire_ball2);
     case BF_ACT_FIRE_BALL200:
-        rad = 2;
-        dam = 200;
-        return (borg_attack_aux_activation(
-            act_fire_ball200, rad, dam, BORG_ATTACK_FIRE, true, -1));
-
+        return borg_attack_activation(act_fire_ball200);
     case BF_ACT_FIRE_BOLT2:
-        rad = 0;
-        dam = (12 * (8 + 1) / 2);
-        return (borg_attack_aux_activation(
-            act_fire_bolt2, rad, dam, BORG_ATTACK_FIRE, true, -1));
-
+        return borg_attack_activation(act_fire_bolt2);
     case BF_ACT_FIRE_BOLT3:
-        rad = 0;
-        dam = (16 * (8 + 1) / 2);
-        return (borg_attack_aux_activation(
-            act_fire_bolt3, rad, dam, BORG_ATTACK_FIRE, true, -1));
-
+        return borg_attack_activation(act_fire_bolt3);
     case BF_ACT_DISPEL_EVIL60:
-        rad = 10;
-        dam = 60;
-        return (borg_attack_aux_activation(
-            act_dispel_evil60, rad, dam, BORG_ATTACK_DISP_EVIL, false, -1));
-
+        return borg_attack_activation(act_dispel_evil60);
     case BF_ACT_DISPEL_UNDEAD:
-        rad = 10;
-        dam = 60;
-        return (borg_attack_aux_activation(
-            act_dispel_undead, rad, dam, BORG_ATTACK_DISP_UNDEAD, false, -1));
-
+        return borg_attack_activation(act_dispel_undead);
     case BF_ACT_DISPEL_ALL:
-        rad = 10;
-        dam = 60;
-        return (borg_attack_aux_activation(
-            act_dispel_undead, rad, dam, BORG_ATTACK_DISP_ALL, false, -1));
-
+        return borg_attack_activation(act_dispel_all);
     case BF_ACT_LOSSLOW:
-        rad = 10;
-        dam = 20;
-        return (borg_attack_aux_activation(
-            act_losslow, rad, dam, BORG_ATTACK_OLD_SLOW, false, -1));
-
+        return borg_attack_activation(act_losslow);
     case BF_ACT_LOSSLEEP:
-        rad = 10;
-        dam = 20;
-        return (borg_attack_aux_activation(
-            act_lossleep, rad, dam, BORG_ATTACK_OLD_SLEEP, false, -1));
-
+        return borg_attack_activation(act_lossleep);
     case BF_ACT_LOSCONF:
-        rad = 10;
-        dam = 5 + ((5 + 1) / 2);
-        return (borg_attack_aux_activation(
-            act_losconf, rad, dam, BORG_ATTACK_OLD_CONF, false, -1));
+        return borg_attack_activation(act_losconf);
 
     case BF_ACT_WONDER:
         dam = 5 + ((5 + 1) / 2);
@@ -4881,407 +4803,76 @@ int borg_calculate_attack_effectiveness(int attack_type)
             act_wonder, rad, dam, BORG_ATTACK_MISSILE, true, -1));
 
     case BF_ACT_STAFF_HOLY:
+        /* Overvalue it when badly hurt, since it also heals */
         if (borg.trait[BI_CURHP] < borg.trait[BI_MAXHP] / 2)
-            dam = 500;
-        else
-            dam = 120;
-        return (borg_attack_aux_activation(
-            act_staff_holy, rad, dam, BORG_ATTACK_DISP_EVIL, false, -1));
+            return borg_attack_aux_activation(
+                act_staff_holy, 10, 500, BORG_ATTACK_DISP_EVIL, false, -1);
+        return borg_attack_activation(act_staff_holy);
 
     case BF_ACT_RING_ACID:
-        rad = 2;
-        dam = 70;
-        return (borg_attack_aux_activation(
-            act_ring_acid, rad, dam, BORG_ATTACK_ACID, true, -1));
-
+        return borg_attack_activation(act_ring_acid);
     case BF_ACT_RING_FIRE:
-        rad = 2;
-        dam = 80;
-        return (borg_attack_aux_activation(
-            act_ring_flames, rad, dam, BORG_ATTACK_FIRE, true, -1));
-
+        return borg_attack_activation(act_ring_flames);
     case BF_ACT_RING_ICE:
-        rad = 2;
-        dam = 75;
-        return (borg_attack_aux_activation(
-            act_ring_ice, rad, dam, BORG_ATTACK_ICE, true, -1));
-
+        return borg_attack_activation(act_ring_ice);
     case BF_ACT_RING_LIGHTNING:
-        rad = 2;
-        dam = 85;
-        return (borg_attack_aux_activation(
-            act_ring_lightning, rad, dam, BORG_ATTACK_ELEC, true, -1));
+        return borg_attack_activation(act_ring_lightning);
 
     case BF_ACT_DRAGON_BLUE:
-        rad = 2;
-        dam = 150;
-        return (borg_attack_aux_activation(
-            act_dragon_blue, rad, dam, BORG_ATTACK_ELEC, true, -1));
-
+        return borg_attack_activation(act_dragon_blue);
     case BF_ACT_DRAGON_GREEN:
-        rad = 2;
-        dam = 150;
-        return (borg_attack_aux_activation(
-            act_dragon_green, rad, dam, BORG_ATTACK_POIS, true, -1));
-
+        return borg_attack_activation(act_dragon_green);
     case BF_ACT_DRAGON_RED:
-        rad = 2;
-        dam = 200;
-        return (borg_attack_aux_activation(
-            act_dragon_red, rad, dam, BORG_ATTACK_FIRE, true, -1));
-
-    case BF_ACT_DRAGON_MULTIHUED: {
-        int  value[5];
-        int  type[5] = { BORG_ATTACK_ELEC, BORG_ATTACK_COLD, BORG_ATTACK_ACID,
-             BORG_ATTACK_POIS, BORG_ATTACK_FIRE };
-        int  biggest = 0;
-        bool tmp_simulate = borg_simulate;
-
-        rad               = 2;
-        dam               = 250;
-        if (!borg_simulate)
-            borg_simulate = true;
-        for (int x = 0; x < 5; x++)
-            value[x] = borg_attack_aux_activation(
-                act_dragon_multihued, rad, dam, type[x], true, x);
-
-        for (int x = 1; x < 5; x++)
-            if (value[x] > value[biggest])
-                biggest = x;
-
-        borg_simulate = tmp_simulate;
-        if (!borg_simulate)
-            value[biggest] = borg_attack_aux_activation(
-                act_dragon_multihued, rad, dam, type[biggest], true, biggest);
-
-        return value[biggest];
-    }
-
+        return borg_attack_activation(act_dragon_red);
+    case BF_ACT_DRAGON_MULTIHUED:
+        return borg_attack_activation(act_dragon_multihued);
     case BF_ACT_DRAGON_GOLD:
-        rad = 2;
-        dam = 150;
-        return (borg_attack_aux_activation(
-            act_dragon_gold, rad, dam, BORG_ATTACK_SOUND, true, -1));
-
-    case BF_ACT_DRAGON_CHAOS: {
-        int  value[2];
-        int  type[2]      = { BORG_ATTACK_CHAOS, BORG_ATTACK_DISEN };
-        int  biggest      = 0;
-        bool tmp_simulate = borg_simulate;
-
-        rad               = 2;
-        dam               = 220;
-
-        if (!borg_simulate)
-            borg_simulate = true;
-        for (int x = 0; x < 2; x++)
-            value[x] = borg_attack_aux_activation(
-                act_dragon_chaos, rad, dam, type[x], true, x);
-
-        for (int x = 1; x < 2; x++)
-            if (value[x] > value[biggest])
-                biggest = x;
-
-        borg_simulate = tmp_simulate;
-        if (!borg_simulate)
-            value[biggest] = borg_attack_aux_activation(
-                act_dragon_chaos, rad, dam, type[biggest], true, biggest);
-
-        return value[biggest];
-    }
-
-    case BF_ACT_DRAGON_LAW: {
-        int  value[2];
-        int  type[2]      = { BORG_ATTACK_SOUND, BORG_ATTACK_SHARD };
-        int  biggest      = 0;
-        bool tmp_simulate = borg_simulate;
-
-        rad               = 2;
-        dam               = 220;
-
-        if (!borg_simulate)
-            borg_simulate = true;
-        for (int x = 0; x < 2; x++)
-            value[x] = borg_attack_aux_activation(
-                act_dragon_law, rad, dam, type[x], true, x);
-
-        for (int x = 1; x < 2; x++)
-            if (value[x] > value[biggest])
-                biggest = x;
-
-        borg_simulate = tmp_simulate;
-        if (!borg_simulate)
-            value[biggest] = borg_attack_aux_activation(
-                act_dragon_law, rad, dam, type[biggest], true, biggest);
-
-        return value[biggest];
-    }
-
-    case BF_ACT_DRAGON_BALANCE: {
-        int value[4];
-        int type[4] = { BORG_ATTACK_CHAOS, BORG_ATTACK_DISEN, BORG_ATTACK_SOUND,
-            BORG_ATTACK_SHARD };
-        int biggest = 0;
-        bool tmp_simulate = borg_simulate;
-
-        rad               = 2;
-        dam               = 250;
-
-        if (!borg_simulate)
-            borg_simulate = true;
-        for (int x = 0; x < 4; x++)
-            value[x] = borg_attack_aux_activation(
-                act_dragon_balance, rad, dam, type[x], true, x);
-
-        for (int x = 1; x < 4; x++)
-            if (value[x] > value[biggest])
-                biggest = x;
-
-        borg_simulate = tmp_simulate;
-        if (!borg_simulate)
-            value[biggest] = borg_attack_aux_activation(
-                act_dragon_balance, rad, dam, type[biggest], true, biggest);
-
-        return value[biggest];
-    }
-
-    case BF_ACT_DRAGON_SHINING: {
-        int  value[2];
-        int  type[2]      = { BORG_ATTACK_LIGHT, BORG_ATTACK_DARK };
-        int  biggest      = 0;
-        bool tmp_simulate = borg_simulate;
-
-        rad               = 2;
-        dam               = 200;
-
-        if (!borg_simulate)
-            borg_simulate = true;
-        for (int x = 0; x < 2; x++)
-            value[x] = borg_attack_aux_activation(
-                act_dragon_shining, rad, dam, type[x], true, x);
-
-        for (int x = 1; x < 2; x++)
-            if (value[x] > value[biggest])
-                biggest = x;
-
-        borg_simulate = tmp_simulate;
-        if (!borg_simulate)
-            value[biggest] = borg_attack_aux_activation(
-                act_dragon_shining, rad, dam, type[biggest], true, biggest);
-
-        return value[biggest];
-    }
-
+        return borg_attack_activation(act_dragon_gold);
+    case BF_ACT_DRAGON_CHAOS:
+        return borg_attack_activation(act_dragon_chaos);
+    case BF_ACT_DRAGON_LAW:
+        return borg_attack_activation(act_dragon_law);
+    case BF_ACT_DRAGON_BALANCE:
+        return borg_attack_activation(act_dragon_balance);
+    case BF_ACT_DRAGON_SHINING:
+        return borg_attack_activation(act_dragon_shining);
     case BF_ACT_DRAGON_POWER:
-        rad = 2;
-        dam = 300;
-        return (borg_attack_aux_activation(
-            act_dragon_power, rad, dam, BORG_ATTACK_MISSILE, true, -1));
+        return borg_attack_activation(act_dragon_power);
 
-    /* Ring of ACID */
     case BF_RING_ACID:
-        rad = 2;
-        dam = 70;
-        return (borg_attack_aux_ring(sv_ring_acid, rad, dam, BORG_ATTACK_ACID));
-
-    /* Ring of FLAMES */
+        return borg_attack_kind(TV_RING, sv_ring_acid);
     case BF_RING_FIRE:
-        rad = 2;
-        dam = 80;
-        return (
-            borg_attack_aux_ring(sv_ring_flames, rad, dam, BORG_ATTACK_FIRE));
-
-    /* Ring of ICE */
+        return borg_attack_kind(TV_RING, sv_ring_flames);
     case BF_RING_ICE:
-        rad = 2;
-        dam = 75;
-        return (borg_attack_aux_ring(sv_ring_ice, rad, dam, BORG_ATTACK_ICE));
-
-    /* Ring of LIGHTNING */
+        return borg_attack_kind(TV_RING, sv_ring_ice);
     case BF_RING_LIGHTNING:
-        rad = 2;
-        dam = 85;
-        return (borg_attack_aux_ring(
-            sv_ring_lightning, rad, dam, BORG_ATTACK_ELEC));
+        return borg_attack_kind(TV_RING, sv_ring_lightning);
 
     /* Dragon Scale Mail can be activated as well */
     case BF_DRAGON_BLUE:
-        rad = 20;
-        dam = 150;
-        return (borg_attack_aux_dragon(
-            sv_dragon_blue, rad, dam, BORG_ATTACK_ELEC, -1));
-
+        return borg_attack_dragon(sv_dragon_blue);
     case BF_DRAGON_WHITE:
-        rad = 20;
-        dam = 100;
-        return (borg_attack_aux_dragon(
-            sv_dragon_white, rad, dam, BORG_ATTACK_COLD, -1));
-
+        return borg_attack_dragon(sv_dragon_white);
     case BF_DRAGON_BLACK:
-        rad = 20;
-        dam = 120;
-        return (borg_attack_aux_dragon(
-            sv_dragon_black, rad, dam, BORG_ATTACK_ACID, -1));
-
+        return borg_attack_dragon(sv_dragon_black);
     case BF_DRAGON_GREEN:
-        rad = 20;
-        dam = 150;
-        return (borg_attack_aux_dragon(
-            sv_dragon_green, rad, dam, BORG_ATTACK_POIS, -1));
-
+        return borg_attack_dragon(sv_dragon_green);
     case BF_DRAGON_RED:
-        rad = 2;
-        dam = 200;
-        return (borg_attack_aux_dragon(
-            sv_dragon_red, rad, dam, BORG_ATTACK_FIRE, -1));
-
-    case BF_DRAGON_MULTIHUED: {
-        int  value[5];
-        int  type[5] = { BORG_ATTACK_ELEC, BORG_ATTACK_COLD, BORG_ATTACK_ACID,
-             BORG_ATTACK_POIS, BORG_ATTACK_FIRE };
-        int  biggest = 0;
-        bool tmp_simulate = borg_simulate;
-
-        rad               = 20;
-        dam               = 250;
-        if (!borg_simulate)
-            borg_simulate = true;
-        for (int x = 0; x < 5; x++)
-            value[x] = borg_attack_aux_dragon(
-                sv_dragon_multihued, rad, dam, type[x], x);
-
-        for (int x = 1; x < 5; x++)
-            if (value[x] > value[biggest])
-                biggest = x;
-
-        borg_simulate = tmp_simulate;
-        if (!borg_simulate)
-            value[biggest] = borg_attack_aux_dragon(
-                sv_dragon_multihued, rad, dam, type[biggest], biggest);
-
-        return value[biggest];
-    }
-
+        return borg_attack_dragon(sv_dragon_red);
+    case BF_DRAGON_MULTIHUED:
+        return borg_attack_dragon(sv_dragon_multihued);
     case BF_DRAGON_GOLD:
-        rad = 20;
-        dam = 150;
-        return (borg_attack_aux_dragon(
-            sv_dragon_gold, rad, dam, BORG_ATTACK_SOUND, -1));
-
-    case BF_DRAGON_CHAOS: {
-        int  value[2];
-        int  type[2]      = { BORG_ATTACK_CHAOS, BORG_ATTACK_DISEN };
-        int  biggest      = 0;
-        bool tmp_simulate = borg_simulate;
-
-        rad               = 20;
-        dam               = 220;
-
-        if (!borg_simulate)
-            borg_simulate = true;
-        for (int x = 0; x < 2; x++)
-            value[x]
-                = borg_attack_aux_dragon(sv_dragon_chaos, rad, dam, type[x], x);
-
-        for (int x = 1; x < 2; x++)
-            if (value[x] > value[biggest])
-                biggest = x;
-
-        borg_simulate = tmp_simulate;
-        if (!borg_simulate)
-            value[biggest] = borg_attack_aux_dragon(
-                sv_dragon_chaos, rad, dam, type[biggest], biggest);
-
-        return value[biggest];
-    }
-
-    case BF_DRAGON_LAW: {
-        int  value[2];
-        int  type[2]      = { BORG_ATTACK_SOUND, BORG_ATTACK_SHARD };
-        int  biggest      = 0;
-        bool tmp_simulate = borg_simulate;
-
-        rad               = 20;
-        dam               = 220;
-
-        if (!borg_simulate)
-            borg_simulate = true;
-        for (int x = 0; x < 2; x++)
-            value[x]
-                = borg_attack_aux_dragon(sv_dragon_law, rad, dam, type[x], x);
-
-        for (int x = 1; x < 2; x++)
-            if (value[x] > value[biggest])
-                biggest = x;
-
-        borg_simulate = tmp_simulate;
-        if (!borg_simulate)
-            value[biggest] = borg_attack_aux_dragon(
-                sv_dragon_law, rad, dam, type[biggest], biggest);
-
-        return value[biggest];
-    }
-
-    case BF_DRAGON_BALANCE: {
-        int value[4];
-        int type[4] = { BORG_ATTACK_CHAOS, BORG_ATTACK_DISEN, BORG_ATTACK_SOUND,
-            BORG_ATTACK_SHARD };
-        int biggest = 0;
-        bool tmp_simulate = borg_simulate;
-
-        rad               = 20;
-        dam               = 250;
-
-        if (!borg_simulate)
-            borg_simulate = true;
-        for (int x = 0; x < 4; x++)
-            value[x] = borg_attack_aux_dragon(
-                sv_dragon_balance, rad, dam, type[x], x);
-
-        for (int x = 1; x < 4; x++)
-            if (value[x] > value[biggest])
-                biggest = x;
-
-        borg_simulate = tmp_simulate;
-        if (!borg_simulate)
-            value[biggest] = borg_attack_aux_dragon(
-                sv_dragon_balance, rad, dam, type[biggest], biggest);
-
-        return value[biggest];
-    }
-
-    case BF_DRAGON_SHINING: {
-        int  value[2];
-        int  type[2]      = { BORG_ATTACK_LIGHT, BORG_ATTACK_DARK };
-        int  biggest      = 0;
-        bool tmp_simulate = borg_simulate;
-
-        rad               = 20;
-        dam               = 200;
-
-        if (!borg_simulate)
-            borg_simulate = true;
-        for (int x = 0; x < 2; x++)
-            value[x] = borg_attack_aux_dragon(
-                sv_dragon_shining, rad, dam, type[x], x);
-
-        for (int x = 1; x < 2; x++)
-            if (value[x] > value[biggest])
-                biggest = x;
-
-        borg_simulate = tmp_simulate;
-        if (!borg_simulate)
-            value[biggest] = borg_attack_aux_dragon(
-                sv_dragon_shining, rad, dam, type[biggest], biggest);
-
-        return value[biggest];
-    }
-
+        return borg_attack_dragon(sv_dragon_gold);
+    case BF_DRAGON_CHAOS:
+        return borg_attack_dragon(sv_dragon_chaos);
+    case BF_DRAGON_LAW:
+        return borg_attack_dragon(sv_dragon_law);
+    case BF_DRAGON_BALANCE:
+        return borg_attack_dragon(sv_dragon_balance);
+    case BF_DRAGON_SHINING:
+        return borg_attack_dragon(sv_dragon_shining);
     case BF_DRAGON_POWER:
-        rad = 20;
-        dam = 300;
-        return (borg_attack_aux_dragon(
-            sv_dragon_power, rad, dam, BORG_ATTACK_MISSILE, -1));
+        return borg_attack_dragon(sv_dragon_power);
     }
 
     /* Oops */

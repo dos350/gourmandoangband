@@ -267,8 +267,15 @@ bool borg_init_txt_file(void)
         }
 
         if (prefix_i(buf, "[BEGIN FORMULA SECTION]")) {
+            bool wanted = borg_cfg[BORG_USES_DYNAMIC_CALCS];
+
             formulas_found = true;
-            borg_load_formulas(fp);
+            /* A bad formula turns dynamic calcs off; say so */
+            if (borg_load_formulas(fp) && wanted) {
+                borg_warning("** borg.txt formulas failed to load; using "
+                             "built-in calculations **");
+                Term_fresh();
+            }
         }
     }
 

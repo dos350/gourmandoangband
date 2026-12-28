@@ -267,12 +267,46 @@ borg_magic *borg_get_spell_entry(int book, int entry)
     return NULL;
 }
 
+static int borg_spell_entry_attack_damage(int spell_num);
+
+/*
+ * Rank learned records sharing an attack action, such as the town and dungeon
+ * book versions of Dispel Evil.  Attack casts accept at most 25% failure.
+ */
+static bool borg_attack_entry_preferred(int spell_num, int other)
+{
+    int  damage       = borg_spell_entry_attack_damage(spell_num);
+    int  other_damage = borg_spell_entry_attack_damage(other);
+    int  fail, other_fail;
+    bool usable, other_usable;
+
+    /* Keep book order for actions that do not deal damage */
+    if (damage <= 0 || other_damage <= 0)
+        return false;
+
+    fail         = spell_chance(spell_num);
+    other_fail   = spell_chance(other);
+    usable       = fail <= 25
+                   && borg_magics[spell_num].power <= borg.trait[BI_CURSP];
+    other_usable = other_fail <= 25
+                   && borg_magics[other].power <= borg.trait[BI_CURSP];
+
+    if (usable != other_usable)
+        return usable;
+
+    if (damage * (100 - fail) != other_damage * (100 - other_fail))
+        return damage * (100 - fail) > other_damage * (100 - other_fail);
+
+    return borg_magics[spell_num].power < borg_magics[other].power;
+}
+
 /*
  * Find the spell index for a given spell
  */
 static int borg_get_spell_number(const enum borg_spells spell)
 {
     int first_match = -1;
+    int best        = -1;
 
     if (spell == NO_SPELL)
         return -1;
@@ -292,11 +326,12 @@ static int borg_get_spell_number(const enum borg_spells spell)
             first_match = spell_num;
 
         if (borg.book_idx[as->book] >= 0
-            && as->status >= BORG_MAGIC_TEST)
-            return spell_num;
+            && as->status >= BORG_MAGIC_TEST
+            && (best < 0 || borg_attack_entry_preferred(spell_num, best)))
+            best = spell_num;
     }
 
-    return first_match;
+    return best >= 0 ? best : first_match;
 }
 
 /*
@@ -314,11 +349,11 @@ int borg_get_spell_power(const enum borg_spells spell)
 }
 
 /*
- * Estimate the average damage of the first live attack effect for a spell.
+ * Estimate the average damage of the first live attack effect of a spell
+ * record.
  */
-int borg_get_spell_attack_damage(const enum borg_spells spell)
+static int borg_spell_entry_attack_damage(int spell_num)
 {
-    int spell_num = borg_get_spell_number(spell);
     const struct class_spell *cspell;
 
     if (spell_num < 0)
@@ -342,15 +377,33 @@ int borg_get_spell_attack_damage(const enum borg_spells spell)
                 || eff->index == EF_SWARM
                 || eff->index == EF_TOUCH_AWARE
                 || eff->index == EF_PROJECT_LOS
-                || eff->index == EF_PROJECT_LOS_AWARE))
-            return dice_evaluate(eff->dice, player->lev, AVERAGE, NULL);
+                || eff->index == EF_PROJECT_LOS_AWARE)) {
+            random_value value;
+            int damage
+                = dice_evaluate(eff->dice, player->lev, AVERAGE, &value);
+
+            if (eff->index == EF_SWARM) {
+                int projectiles = value.m_bonus;
+
+                /* A swarm's m_bonus is its projectile count, not damage. */
+                value.m_bonus = 0;
+                return randcalc(value, player->lev, AVERAGE) * projectiles;
+            }
+
+            return damage;
+        }
     }
 
     return 0;
 }
 
+int borg_get_spell_attack_damage(const enum borg_spells spell)
+{
+    return borg_spell_entry_attack_damage(borg_get_spell_number(spell));
+}
+
 /*
- * Estimate the live radius of the first ball effect for a spell.
+ * Estimate the live radius of the first ball or swarm effect for a spell.
  */
 int borg_get_spell_attack_radius(const enum borg_spells spell)
 {
@@ -367,6 +420,9 @@ int borg_get_spell_attack_radius(const enum borg_spells spell)
     for (const struct effect *eff = cspell->effect;
          eff != NULL;
          eff = eff->next) {
+        if (eff->index == EF_SWARM)
+            return eff->radius;
+
         if (eff->index == EF_BALL) {
             int radius = eff->radius ? eff->radius : 2;
 
@@ -377,6 +433,37 @@ int borg_get_spell_attack_radius(const enum borg_spells spell)
     }
 
     return 0;
+}
+
+/*
+ * Estimate the live chance that a bolt-or-beam spell fires as a beam.
+ */
+int borg_get_spell_attack_beam_chance(const enum borg_spells spell)
+{
+    int spell_num = borg_get_spell_number(spell);
+    const struct class_spell *cspell;
+
+    if (spell_num < 0)
+        return -1;
+
+    cspell = spell_by_index(player, spell_num);
+    if (cspell == NULL)
+        return -1;
+
+    for (const struct effect *eff = cspell->effect;
+         eff != NULL;
+         eff = eff->next) {
+        if (eff->index == EF_BOLT_OR_BEAM) {
+            int chance = player_has(player, PF_BEAM)
+                             ? player->lev
+                             : player->lev / 2;
+
+            chance += eff->other;
+            return MAX(0, MIN(chance, 100));
+        }
+    }
+
+    return -1;
 }
 
 /*
@@ -410,7 +497,62 @@ bool borg_spell_legal(const enum borg_spells spell)
     return borg_spell_entry_legal(borg_get_spell_number(spell));
 }
 
+/*
+ * Check base casting requirements without mana-reserve policy: teleport
+ * selection computes the reserve and must not recurse through that policy.
+ */
+static bool borg_spell_entry_ready(int spell_num)
+{
+    if (spell_num < 0 || borg_magics == NULL
+        || spell_num >= player->class->magic.total_spells)
+        return false;
+
+    if (no_light(player) || !borg_spell_entry_legal(spell_num)
+        || borg.trait[BI_ISBLIND] || borg.trait[BI_ISCONFUSED]
+        || borg_magics[spell_num].power > borg.trait[BI_CURSP])
+        return false;
+
+    return true;
+}
+
+static bool borg_spell_entry_preferred(
+    int spell_num, int fail_rate, int target, int target_fail)
+{
+    if (target < 0)
+        return true;
+
+    if (borg_magics[spell_num].power != borg_magics[target].power)
+        return borg_magics[spell_num].power < borg_magics[target].power;
+
+    if (fail_rate != target_fail)
+        return fail_rate < target_fail;
+
+    return borg_magics[spell_num].rating > borg_magics[target].rating;
+}
+
 static bool borg_spell_entry_okay(int spell_num);
+
+static bool borg_spell_entry_failure_allowed(
+    int spell_num, int allow_fail, int *fail_rate)
+{
+    int rate = spell_chance(spell_num);
+
+    if (rate > allow_fail)
+        return false;
+
+    if (fail_rate != NULL)
+        *fail_rate = rate;
+
+    return true;
+}
+
+static bool borg_spell_entry_eligible(const struct class_spell *cspell,
+    int spell_num, int allow_fail, int *fail_rate)
+{
+    return cspell != NULL && borg_spell_entry_okay(spell_num)
+           && borg_spell_entry_failure_allowed(
+               spell_num, allow_fail, fail_rate);
+}
 
 /*
  * Estimate the effective healing from a live spell at the current wound
@@ -526,9 +668,8 @@ int borg_choose_healing_spell_entry(int missing_hp, int allow_fail)
         int fail_rate;
         int healing;
 
-        if (cspell == NULL
-            || !borg_spell_entry_okay(spell_num)
-            || (fail_rate = spell_chance(spell_num)) > allow_fail)
+        if (!borg_spell_entry_eligible(
+                cspell, spell_num, allow_fail, &fail_rate))
             continue;
 
         healing = borg_spell_healing_amount(cspell, missing_hp);
@@ -571,13 +712,9 @@ int borg_choose_teleport_spell_entry(int allow_fail, bool phase_only)
         const struct effect *eff;
         int range = 0;
 
-        if (cspell == NULL
-            || no_light(player)
-            || borg.trait[BI_ISBLIND]
-            || borg.trait[BI_ISCONFUSED]
-            || !borg_spell_entry_legal(spell_num)
-            || borg_magics[spell_num].power > borg.trait[BI_CURSP]
-            || spell_chance(spell_num) > allow_fail)
+        if (cspell == NULL || !borg_spell_entry_ready(spell_num)
+            || !borg_spell_entry_failure_allowed(
+                spell_num, allow_fail, NULL))
             continue;
 
         eff = cspell->effect;
@@ -630,9 +767,8 @@ static int borg_choose_cure_spell_entry(int timed_effect, int allow_fail)
         const struct class_spell *cspell = spell_by_index(player, spell_num);
         const struct effect *eff;
 
-        if (cspell == NULL
-            || !borg_spell_entry_okay(spell_num)
-            || spell_chance(spell_num) > allow_fail)
+        if (!borg_spell_entry_eligible(
+                cspell, spell_num, allow_fail, NULL))
             continue;
 
         eff = cspell->effect;
@@ -673,12 +809,12 @@ bool borg_cast_cure_spell(int timed_effect, int allow_fail)
 }
 
 /*
- * Choose an exact live spell entry that restores a stat or experience.
+ * Choose the cheapest eligible live spell with a matching effect.
  */
-static int borg_choose_restore_stat_spell_entry(int stat, int allow_fail)
+static int borg_choose_spell_entry_with_effect(
+    uint16_t effect, int subtype, int allow_fail)
 {
     int target = -1;
-    int target_power = 999;
     int target_fail = 100;
 
     for (int spell_num = 0;
@@ -687,29 +823,20 @@ static int borg_choose_restore_stat_spell_entry(int stat, int allow_fail)
         const struct class_spell *cspell = spell_by_index(player, spell_num);
         int fail_rate;
 
-        if (cspell == NULL
-            || !borg_spell_entry_okay(spell_num)
-            || (fail_rate = spell_chance(spell_num)) > allow_fail)
+        if (!borg_spell_entry_eligible(
+                cspell, spell_num, allow_fail, &fail_rate))
             continue;
 
         for (const struct effect *eff = cspell->effect;
              eff != NULL;
              eff = eff->next) {
-            if (eff->index != EF_RESTORE_STAT)
-                continue;
-            if (stat >= STAT_STR && stat <= STAT_CON
-                && eff->subtype != stat)
+            if (eff->index != effect
+                || (subtype >= 0 && eff->subtype != subtype))
                 continue;
 
-            if (target < 0
-                || cspell->smana < target_power
-                || (cspell->smana == target_power
-                    && (fail_rate < target_fail
-                        || (fail_rate == target_fail
-                            && borg_magics[spell_num].rating
-                                > borg_magics[target].rating)))) {
+            if (borg_spell_entry_preferred(
+                    spell_num, fail_rate, target, target_fail)) {
                 target = spell_num;
-                target_power = cspell->smana;
                 target_fail = fail_rate;
             }
             break;
@@ -719,45 +846,20 @@ static int borg_choose_restore_stat_spell_entry(int stat, int allow_fail)
     return target;
 }
 
+/*
+ * Choose an exact live spell entry that restores a stat or experience.
+ */
+static int borg_choose_restore_stat_spell_entry(int stat, int allow_fail)
+{
+    int subtype = (stat >= STAT_STR && stat <= STAT_CON) ? stat : -1;
+    return borg_choose_spell_entry_with_effect(
+        EF_RESTORE_STAT, subtype, allow_fail);
+}
+
 static int borg_choose_restore_exp_spell_entry(int allow_fail)
 {
-    int target = -1;
-    int target_power = 999;
-    int target_fail = 100;
-
-    for (int spell_num = 0;
-         spell_num < player->class->magic.total_spells;
-         spell_num++) {
-        const struct class_spell *cspell = spell_by_index(player, spell_num);
-        int fail_rate;
-
-        if (cspell == NULL
-            || !borg_spell_entry_okay(spell_num)
-            || (fail_rate = spell_chance(spell_num)) > allow_fail)
-            continue;
-
-        for (const struct effect *eff = cspell->effect;
-             eff != NULL;
-             eff = eff->next) {
-            if (eff->index != EF_RESTORE_EXP)
-                continue;
-
-            if (target < 0
-                || cspell->smana < target_power
-                || (cspell->smana == target_power
-                    && (fail_rate < target_fail
-                        || (fail_rate == target_fail
-                            && borg_magics[spell_num].rating
-                                > borg_magics[target].rating)))) {
-                target = spell_num;
-                target_power = cspell->smana;
-                target_fail = fail_rate;
-            }
-            break;
-        }
-    }
-
-    return target;
+    return borg_choose_spell_entry_with_effect(
+        EF_RESTORE_EXP, -1, allow_fail);
 }
 
 bool borg_cast_restore_stat_spell(int stat, int allow_fail)
@@ -823,44 +925,8 @@ bool borg_spell_restores_exp_legal(void)
  */
 int borg_choose_timed_inc_spell_entry(int timed_effect, int allow_fail)
 {
-    int target = -1;
-    int target_power = 999;
-    int target_fail = 100;
-
-    for (int spell_num = 0;
-         spell_num < player->class->magic.total_spells;
-         spell_num++) {
-        const struct class_spell *cspell = spell_by_index(player, spell_num);
-        int fail_rate;
-
-        if (cspell == NULL
-            || !borg_spell_entry_okay(spell_num)
-            || (fail_rate = spell_chance(spell_num)) > allow_fail)
-            continue;
-
-        for (const struct effect *eff = cspell->effect;
-             eff != NULL;
-             eff = eff->next) {
-            if (eff->index != EF_TIMED_INC
-                || eff->subtype != timed_effect)
-                continue;
-
-            if (target < 0
-                || cspell->smana < target_power
-                || (cspell->smana == target_power
-                    && (fail_rate < target_fail
-                        || (fail_rate == target_fail
-                            && borg_magics[spell_num].rating
-                                > borg_magics[target].rating)))) {
-                target = spell_num;
-                target_power = cspell->smana;
-                target_fail = fail_rate;
-            }
-            break;
-        }
-    }
-
-    return target;
+    return borg_choose_spell_entry_with_effect(
+        EF_TIMED_INC, timed_effect, allow_fail);
 }
 
 bool borg_cast_timed_inc_spell(int timed_effect, int allow_fail)
@@ -877,7 +943,6 @@ bool borg_cast_timed_inc_spell(int timed_effect, int allow_fail)
 int borg_choose_resistance_spell_entry(int allow_fail)
 {
     int target = -1;
-    int target_power = 999;
     int target_fail = 100;
     static const int resistances[] = {
         TMD_OPP_ACID, TMD_OPP_ELEC, TMD_OPP_FIRE,
@@ -891,9 +956,8 @@ int borg_choose_resistance_spell_entry(int allow_fail)
         int fail_rate;
         bool complete = true;
 
-        if (cspell == NULL
-            || !borg_spell_entry_okay(spell_num)
-            || (fail_rate = spell_chance(spell_num)) > allow_fail)
+        if (!borg_spell_entry_eligible(
+                cspell, spell_num, allow_fail, &fail_rate))
             continue;
 
         for (size_t i = 0; i < N_ELEMENTS(resistances); i++) {
@@ -918,15 +982,9 @@ int borg_choose_resistance_spell_entry(int allow_fail)
         if (!complete)
             continue;
 
-        if (target < 0
-            || cspell->smana < target_power
-            || (cspell->smana == target_power
-                && (fail_rate < target_fail
-                    || (fail_rate == target_fail
-                        && borg_magics[spell_num].rating
-                            > borg_magics[target].rating)))) {
+        if (borg_spell_entry_preferred(
+                spell_num, fail_rate, target, target_fail)) {
             target = spell_num;
-            target_power = cspell->smana;
             target_fail = fail_rate;
         }
     }
@@ -978,29 +1036,12 @@ int borg_get_mana_reserve(void)
  */
 static bool borg_spell_entry_okay(int spell_num)
 {
-    if (spell_num < 0 || borg_magics == NULL
-        || spell_num >= player->class->magic.total_spells)
+    if (!borg_spell_entry_ready(spell_num))
         return false;
 
     borg_magic *as = &borg_magics[spell_num];
 
-    /* Dark */
-    if (no_light(player))
-        return false;
-
     int reserve_mana = borg_get_mana_reserve();
-
-    /* Require ability (when rested) */
-    if (!borg_spell_entry_legal(spell_num))
-        return false;
-
-    /* Blind/confused/amnesia */
-    if (borg.trait[BI_ISBLIND] || borg.trait[BI_ISCONFUSED])
-        return false;
-
-    /* The spell must be affordable (now) */
-    if (as->power > borg.trait[BI_CURSP])
-        return false;
 
     /* Do not cut into reserve mana (for final teleport) */
     if (borg.trait[BI_CURSP] - as->power < reserve_mana) {

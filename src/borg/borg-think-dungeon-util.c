@@ -185,7 +185,7 @@ bool borg_think_dungeon_light(void)
                 return true;
 
         /* Test for stairs */
-        if (!OPT(player, birth_force_descend)) {
+        if (borg_can_climb()) {
             /* Usable stairs */
             if (borg_grids[borg.c.y][borg.c.x].feat == FEAT_LESS) {
                 /* Log */
@@ -306,9 +306,10 @@ bool borg_think_dungeon_light(void)
             return true;
 
         /* Try to flow to upstairs if on level one */
-        if (borg_flow_stair_less(GOAL_FLEE, false) && !OPT(player, birth_force_descend)) {
+        if (borg_flow_stair_less(GOAL_FLEE, false)) {
             /* Usable stairs */
-            if (borg_grids[borg.c.y][borg.c.x].feat == FEAT_LESS) {
+            if (borg_grids[borg.c.y][borg.c.x].feat == FEAT_LESS
+                && borg_can_climb()) {
 
                 /* Take the stairs */
                 borg_note("# Taking up Stairs (low Light).");
@@ -516,7 +517,7 @@ bool borg_think_stair_scum(void)
                 return true;
             }
 
-            if (tmp_ag->feat == FEAT_LESS && !OPT(player, birth_force_descend)) {
+            if (tmp_ag->feat == FEAT_LESS && borg_can_climb()) {
                 /* Take the Up Stair */
                 borg_keypress('<');
                 return true;
