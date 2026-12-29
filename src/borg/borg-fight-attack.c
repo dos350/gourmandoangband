@@ -1842,6 +1842,27 @@ static int borg_launch_arc(int degrees, int dam, int typ, int max);
 
 int borg_launch_bolt(int rad, int dam, int typ, int max, int ammo_location)
 {
+    if (rad == 10) {
+        int value = 0;
+        int range = (max == 1) ? 1 : z_info->max_sight;
+
+        for (int i = 1; i < borg_kills_nxt; i++) {
+            borg_kill *kill = &borg_kills[i];
+            borg_grid *ag;
+
+            if (!kill->r_idx)
+                continue;
+            ag = &borg_grids[kill->pos.y][kill->pos.x];
+            if (!(ag->info & BORG_VIEW)
+                || distance(borg.c, kill->pos) > range
+                || !borg_los(borg.c.y, borg.c.x, kill->pos.y, kill->pos.x))
+                continue;
+
+            value += borg_launch_bolt_aux_hack(i, dam, typ, ammo_location);
+        }
+        return value;
+    }
+
     /* A radius below -1 is an arc of that many degrees */
     if (rad < -1)
         return borg_launch_arc(-rad, dam, typ, max);
@@ -3968,6 +3989,21 @@ static int borg_attack_kind(int tval, int sval)
         effect = effect->next;
     if (!effect)
         return 0;
+
+    if ((tval == TV_WAND || tval == TV_ROD || tval == TV_STAFF)
+        && effect->index != EF_BREATH
+        && ((effect->index != EF_PROJECT_LOS
+                && effect->index != EF_PROJECT_LOS_AWARE)
+            || effect->other)) {
+        int item = borg_slot(tval, sval);
+
+        if (item >= 0 && !borg_items[item].art_idx
+            && !borg_items[item].activ_idx) {
+            int boost = MAX((borg.trait[BI_DEV] - borg_items[item].level) / 2, 0);
+
+            shot.dam = (int)((int64_t)shot.dam * (100 + boost) / 100);
+        }
+    }
 
     /* borg_launch_bolt() treats a radius below -1 as arc degrees */
     rad = shot.arc ? -shot.rad : shot.rad;

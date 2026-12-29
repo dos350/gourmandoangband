@@ -143,6 +143,21 @@ static bool borg_message_contains(
     return false;
 }
 
+static const char *borg_damage_annotation_end(const char *text)
+{
+    const char *p = text;
+
+    if (*p++ != '(')
+        return NULL;
+    if (prefix(p, "average "))
+        p += strlen("average ");
+    if (!isdigit((unsigned char)*p))
+        return NULL;
+    while (isdigit((unsigned char)*p))
+        p++;
+    return (*p == ')') ? p + 1 : NULL;
+}
+
 /*
  * Spontaneous level feelings (order important).
  *
@@ -491,8 +506,15 @@ static void borg_parse_aux(char *msg, int len)
 
     /* Hit somebody */
     if (prefix(msg, "You hit ")) {
+        char *damage;
         tmp = strlen("You hit ");
         strnfmt(who, 1 + len - (tmp + 1), "%s", msg + tmp);
+        damage = strrchr(who, '(');
+        if (OPT(player, show_damage) && damage && damage > who
+            && damage[-1] == ' '
+            && borg_damage_annotation_end(damage)
+                == damage + strlen(damage))
+            damage[-1] = '\0';
         strnfmt(buf, 256, "HIT:%s", who);
         borg_react(msg, buf);
         return;
@@ -1408,12 +1430,21 @@ void borg_parse(char *msg)
                     /* Advance past spaces */
                     for (j = i + 2; buf[j] == ' '; j++) /* loop */
                         ;
+                    if (OPT(player, show_damage)) {
+                        const char *end = borg_damage_annotation_end(buf + j);
+                        if (end && (*end == '\0' || *end == ' ')) {
+                            j = end - buf;
+                            while (buf[j] == ' ')
+                                j++;
+                        }
+                    }
                 }
             }
         }
 
         /* Parse tail */
-        borg_parse_aux(buf + j, len - j);
+        if (j < len)
+            borg_parse_aux(buf + j, len - j);
 
         /* Forget */
         len = 0;

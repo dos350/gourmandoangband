@@ -50,6 +50,40 @@ int bought_item_store[10];
 int bought_item_num = -1;
 int bought_item_nxt = 0;
 
+static bool borg_special_black_market_buy(borg_item *item)
+{
+    return (item->tval == TV_POTION
+            && ((item->sval == sv_potion_star_healing)
+                || (item->sval == sv_potion_life)
+                || (item->sval == sv_potion_healing)
+                || (item->sval == sv_potion_inc_str
+                    && borg.trait[BI_CSTR] < (18 + 100))
+                || (item->sval == sv_potion_inc_int
+                    && borg.trait[BI_CINT] < (18 + 100))
+                || (item->sval == sv_potion_inc_wis
+                    && borg.trait[BI_CWIS] < (18 + 100))
+                || (item->sval == sv_potion_inc_dex
+                    && borg.trait[BI_CDEX] < (18 + 100))
+                || (item->sval == sv_potion_inc_con
+                    && borg.trait[BI_CCON] < (18 + 100))))
+        || (item->tval == TV_ROD
+            && ((item->sval == sv_rod_healing)
+                || (item->sval == sv_rod_recall
+                    && !borg_spell_legal(WORD_OF_RECALL))
+                || (item->sval == sv_rod_speed
+                    && !borg_spell_legal(HASTE_SELF))
+                || (item->sval == sv_rod_teleport_other
+                    && !borg_spell_legal(TELEPORT_OTHER))
+                || (item->sval == sv_rod_illumination
+                    && !borg.trait[BI_ALITE])))
+        || (obj_kind_can_browse(&k_info[item->kind])
+            && borg.amt_book[borg_get_book_num(item->sval)] == 0
+            && borg_is_dungeon_book(item->tval, item->sval))
+        || (item->tval == TV_SCROLL
+            && (item->sval == sv_scroll_teleport_level
+                || item->sval == sv_scroll_teleport));
+}
+
 /*
  * Help decide if an item should be bought from a real store
  *
@@ -67,6 +101,8 @@ int bought_item_nxt = 0;
  */
 static bool borg_good_buy(borg_item *item, int who, int ware)
 {
+    (void)ware;
+
     /* Check the object */
     switch (item->tval) {
     case TV_SHOT:
@@ -99,56 +135,7 @@ static bool borg_good_buy(borg_item *item, int who, int ware)
             return true;
 
         /* Buying certain special items are acceptable */
-        if ((item->tval == TV_POTION
-                && ((item->sval == sv_potion_star_healing)
-                    || (item->sval == sv_potion_life)
-                    || (item->sval == sv_potion_healing)
-                    || (item->sval == sv_potion_inc_str
-                        && borg.trait[BI_CSTR] < (18 + 100))
-                    || (item->sval == sv_potion_inc_int
-                        && borg.trait[BI_CINT] < (18 + 100))
-                    || (item->sval == sv_potion_inc_wis
-                        && borg.trait[BI_CWIS] < (18 + 100))
-                    || (item->sval == sv_potion_inc_dex
-                        && borg.trait[BI_CDEX] < (18 + 100))
-                    || (item->sval == sv_potion_inc_con
-                        && borg.trait[BI_CCON] < (18 + 100))))
-            || (item->tval == TV_ROD
-                && ((item->sval == sv_rod_healing) ||
-                    (item->sval == sv_rod_recall
-                        && !borg_spell_legal(WORD_OF_RECALL))
-                    ||
-                    (item->sval == sv_rod_speed
-                        && !borg_spell_legal(HASTE_SELF))
-                    ||
-                    (item->sval == sv_rod_teleport_other
-                        && !borg_spell_legal(TELEPORT_OTHER))
-                    || (item->sval == sv_rod_illumination
-                        && (!borg.trait[BI_ALITE]))))
-            || (obj_kind_can_browse(&k_info[item->kind])
-                && borg.amt_book[borg_get_book_num(item->sval)] == 0
-                && borg_is_dungeon_book(item->tval, item->sval))
-            || (item->tval == TV_SCROLL
-                && (item->sval == sv_scroll_teleport_level
-                    || item->sval == sv_scroll_teleport))) {
-            /* Hack-- Allow the borg to scum for this Item */
-            if (borg_cfg[BORG_SELF_SCUM] && /* borg is allowed to scum */
-                borg.trait[BI_CLEVEL] >= 10 && /* Be of sufficient level */
-                borg.trait[BI_LIGHT] && /* Have some Perma lite source */
-                borg.trait[BI_FOOD] + num_food >= 100
-                && /* Have plenty of food */
-                item->cost <= 85000) /* Its not too expensive */
-            {
-                if (adj_dex_safe[borg.trait[BI_DEX_INDEX]] + borg.trait[BI_CLEVEL]
-                    > 90) /* Good chance to thwart mugging */
-                {
-                    /* Record the amount that I need to make purchase */
-                    borg_cfg[BORG_MONEY_SCUM_AMOUNT] = item->cost;
-                    borg_money_scum_who              = who;
-                    borg_money_scum_ware             = ware;
-                }
-            }
-
+        if (borg_special_black_market_buy(item)) {
             /* Ok to buy this */
             return true;
         }
@@ -223,6 +210,8 @@ bool borg_think_shop_buy_useful(void)
     int     n, b_n = -1;
     int32_t p, b_p = 0L;
     int32_t c, b_c = 0L;
+    int scum_k = -1, scum_n = -1;
+    int32_t scum_p = 0L, scum_c = 0L;
 
     bool fix = false;
 
@@ -252,6 +241,7 @@ bool borg_think_shop_buy_useful(void)
         /* Scan the wares */
         for (n = 0; n < z_info->store_inven_max; n++) {
             borg_item *item = &borg_shops[k].ware[n];
+            bool scum_candidate = false;
 
             /* Skip empty items */
             if (!item->iqty)
@@ -261,6 +251,17 @@ bool borg_think_shop_buy_useful(void)
             if (!borg_good_buy(item, k, n))
                 continue;
 
+            if (k == 6 && !borg_cfg[BORG_MONEY_SCUM_AMOUNT]
+                && borg_cfg[BORG_SELF_SCUM]
+                && item->cost > borg.trait[BI_GOLD]
+                && borg.trait[BI_CLEVEL] >= 10 && borg.trait[BI_LIGHT]
+                && borg.trait[BI_FOOD] + num_food >= 100
+                && item->cost <= 85000
+                && adj_dex_safe[borg.trait[BI_DEX_INDEX]]
+                    + borg.trait[BI_CLEVEL] > 90
+                && borg_special_black_market_buy(item))
+                scum_candidate = true;
+
             /* Attempting to scum money, don't buy other stuff unless it is our
              * home or food-store */
             if (borg_cfg[BORG_MONEY_SCUM_AMOUNT]
@@ -268,7 +269,7 @@ bool borg_think_shop_buy_useful(void)
                 continue;
 
             /* Require "sufficient" cash */
-            if (borg.trait[BI_GOLD] < item->cost)
+            if (borg.trait[BI_GOLD] < item->cost && !scum_candidate)
                 continue;
 
             /* Skip it if I just sold this item. XXX XXX*/
@@ -393,6 +394,17 @@ bool borg_think_shop_buy_useful(void)
             /* Obtain the "cost" of the item */
             c = item->cost * qty;
 
+            if (scum_candidate) {
+                if (p > borg.power && (scum_k < 0 || p > scum_p
+                    || (p == scum_p && c < scum_c))) {
+                    scum_k = k;
+                    scum_n = n;
+                    scum_p = p;
+                    scum_c = c;
+                }
+                continue;
+            }
+
 #if 0
             /* Penalize the cost of expensive items */
             if (c > borg_gold / 10) p -= c;
@@ -417,6 +429,14 @@ bool borg_think_shop_buy_useful(void)
     /* Examine the inventory */
     if (fix)
         borg_notice(true);
+
+    if (b_k < 0 && scum_k >= 0) {
+        borg_cfg[BORG_MONEY_SCUM_AMOUNT] = scum_c;
+        borg_money_scum_who = scum_k;
+        borg_money_scum_ware = scum_n;
+        borg_note(format("# Saving %d gold for %s.", scum_c,
+            borg_shops[scum_k].ware[scum_n].desc));
+    }
 
     /* Buy something */
     if ((b_k >= 0) && (b_n >= 0)) {

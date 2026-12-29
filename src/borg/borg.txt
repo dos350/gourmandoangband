@@ -251,6 +251,8 @@ borg_money_scum_amount = 0
 # money to buy it. The borg will behave like the borg_money_scum_amount above.
 # If this is TRUE, then the borg is allowed to scum for items that he wants.
 # To forbid this behavior (which can take a very long time) set it FALSE.
+# The borg considers scumming only for unaffordable items that improve his
+# current power, and first buys any useful items he can already afford.
 # NOTE: if a human wants the borg to scum to a particular amount, turn the 
 # borg_self_scum to FALSE or else he will buy his own gear with that money.
 # Also, the borg must be at least clevel 10, with a perma light, 
