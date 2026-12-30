@@ -2536,6 +2536,15 @@ static void borg_notice_inventory(void)
                 borg.trait[BI_AFUEL] += item->iqty;
             }
 
+            /* A fueled lantern can also refill an equipped lantern. */
+            if (item->sval == sv_light_lantern && item->timeout > 0
+                && of_has(item->flags, OF_TAKES_FUEL)
+                && !of_has(item->flags, OF_NO_FUEL)
+                && borg_items[INVEN_LIGHT].tval == TV_LIGHT
+                && borg_items[INVEN_LIGHT].sval == sv_light_lantern) {
+                borg.trait[BI_AFUEL] += item->iqty;
+            }
+
             break;
 
         /* Weapons */

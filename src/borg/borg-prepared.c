@@ -72,10 +72,6 @@ static const char *borg_prepared_aux(int depth)
 
     /*** Essential Items for Level 2 ***/
 
-    /* Require fuel */
-    if (borg.trait[BI_AFUEL] < 5 && !borg.trait[BI_LIGHT])
-        return ("5 Fuel");
-
     /* Require recall */
     /* if (borg.trait[BI_RECALL] < 1) return ("1 recall"); */
 
@@ -684,10 +680,34 @@ const char *borg_prepared(int depth)
  */
 const char *borg_restock(int depth)
 {
+    const borg_item *light = &borg_items[INVEN_LIGHT];
+    int light_radius = 0;
 
     /* We are now looking at our preparedness */
     if (-1 == borg.ready_morgoth)
         borg.ready_morgoth = 0;
+
+    /*
+     * Keep a reserve while the equipped light is still burning.  Other
+     * equipment can provide enough light without it.
+     */
+    if (depth > 0 && light->tval == TV_LIGHT && light->timeout > 0
+        && !of_has(light->flags, OF_NO_FUEL)
+        && (of_has(light->flags, OF_BURNS_OUT)
+            || of_has(light->flags, OF_TAKES_FUEL))) {
+        light_radius = light->modifiers[OBJ_MOD_LIGHT];
+        if (of_has(light->flags, OF_LIGHT_2))
+            light_radius += 2;
+        else if (of_has(light->flags, OF_LIGHT_3))
+            light_radius += 3;
+        if (light->modifiers[OBJ_MOD_LIGHT] > 0
+            && player_has(player, PF_UNLIGHT))
+            light_radius--;
+
+        if (borg.trait[BI_LIGHT] - light_radius < 1
+            && borg.trait[BI_AFUEL] < (depth == 1 ? 1 : 2))
+            return "restock fuel";
+    }
 
     if (borg_cfg[BORG_USES_DYNAMIC_CALCS]) 
         return borg_restock_dynamic(depth);
@@ -698,19 +718,11 @@ const char *borg_restock(int depth)
     if (borg.trait[BI_LIGHT] < 1)
         return ("restock light radius < 1");
 
-    /* Must have "fuel" */
-    if (borg.trait[BI_AFUEL] < 1 && !borg.trait[BI_LIGHT])
-        return ("restock fuel");
-
     /* Assume happy at level 1 */
     if (depth <= 1)
         return ((char *)NULL);
 
     /*** Level 2 and 3 ***/
-
-    /* Must have "fuel" */
-    if (borg.trait[BI_AFUEL] < 2 && !borg.trait[BI_LIGHT])
-        return ("restock fuel < 2");
 
     /* Must have "food" */
     if (borg.trait[BI_FOOD] < 3)

@@ -1000,7 +1000,6 @@ Power
 
 Depth Requirement
 [
-	depth(1): condition(value(trait, fuel) < 5 and !value(trait, light));
 	depth(1): condition(value(trait, food) < 5);
 
 # go no deeper than your char level
@@ -1114,9 +1113,8 @@ Depth Requirement
 Restock Requirement
 [
 	depth(1): condition(value(trait, light) < 1);
-	depth(1): condition(value(trait, fuel) < 1 and !value(trait, light));
 
-	depth(2): condition(value(trait, fuel) < 2 and !value(trait, light));
+# Fuel reserves are checked in the Borg's shared restock logic.
 	depth(2): condition(value(trait, food) < 3);
 
 	depth(6): condition(value(trait, amt phase) < 1);

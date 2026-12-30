@@ -510,30 +510,17 @@ static bool borg_refuel_lantern(void)
 
     /* None available check for lantern */
     if (i < 0) {
-        /* get first lantern */
-        i = borg_slot(TV_LIGHT, sv_light_lantern);
+        for (i = 0; i < z_info->pack_size; i++) {
+            borg_item *item = &borg_items[i];
 
-        if (i >= 0) {
-            /* loop through lanterns (they should be next to each other) */
-            for (; i < z_info->pack_size; i++) {
-                if (borg_items[i].tval != TV_LIGHT ||
-                    borg_items[i].sval != sv_light_lantern) {
-                    i = -1;
-                    break;
-                }
-
-                /* if this lantern is "Everburning" skip it */
-                if (of_has(borg_items[i].flags, OF_NO_FUEL))
-                    continue;
-
-                /* It better have some oil left */
-                if (borg_items[i].timeout > 0)
-                    break;
-            }
-
-            if (i >= z_info->pack_size)
-                i = -1;
+            if (item->iqty && item->aware && item->tval == TV_LIGHT
+                && item->sval == sv_light_lantern && item->timeout > 0
+                && of_has(item->flags, OF_TAKES_FUEL)
+                && !of_has(item->flags, OF_NO_FUEL))
+                break;
         }
+        if (i >= z_info->pack_size)
+            i = -1;
     }
 
     /* Still none */
@@ -593,6 +580,26 @@ enum borg_need borg_maintain_light(void)
             if (borg_items[INVEN_LIGHT].timeout < 1000) {
                 if (borg_refuel_lantern())
                     return BORG_MET_NEED;
+
+                /* An empty lantern need not strand us with a spare torch. */
+                if (!current_light->timeout && !borg.trait[BI_LIGHT]
+                    && !current_light->cursed) {
+                    for (i = 0; i < z_info->pack_size; i++) {
+                        borg_item *item = &borg_items[i];
+
+                        if (item->iqty && item->aware && !item->cursed
+                            && item->tval == TV_LIGHT
+                            && item->sval == sv_light_torch
+                            && (item->timeout > 0
+                                || of_has(item->flags, OF_NO_FUEL))) {
+                            borg_note(format("# Replacing empty lantern with %s.",
+                                item->desc));
+                            borg_keypress('w');
+                            borg_keypress(all_letters_nohjkl[i]);
+                            return BORG_MET_NEED;
+                        }
+                    }
+                }
 
                 return BORG_UNMET_NEED;
             }
